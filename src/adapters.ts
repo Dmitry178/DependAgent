@@ -2,45 +2,64 @@ import path from "node:path";
 import { constraintKind, extractVersion } from "./semver.js";
 import type { Adapter, DependencyRecord, Ecosystem } from "./types.js";
 
-function record(
+function createRecord(
 	manifestPath: string,
 	ecosystem: Ecosystem,
 	packageName: string,
 	currentRange: string,
 ): DependencyRecord | null {
-	const currentVersion = extractVersion(currentRange);
-	if (!currentVersion) return null;
+	const normalizedRange = currentRange.trim();
+	const currentVersion = extractVersion(normalizedRange);
+	if (!packageName || !currentVersion) return null;
 	return {
 		manifestPath,
 		ecosystem,
 		packageName,
-		currentRange,
+		currentRange: normalizedRange,
 		currentVersion,
-		constraintKind: constraintKind(currentRange, ecosystem),
+		constraintKind: constraintKind(normalizedRange, ecosystem),
 	};
 }
 
-function replaceFirst(
+function escapeRegExp(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function replaceQuotedValue(
 	source: string,
 	name: string,
 	current: string,
 	next: string,
 ): string {
-	const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	const escapedCurrent = current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	return source.replace(
-		new RegExp(
-			`(["']${escapedName}["']\\s*[:=]\\s*["'])${escapedCurrent}(["'])`,
-		),
-		`$1${next}$2`,
+	const pattern = new RegExp(
+		`(["']${escapeRegExp(name)}["']\\s*[:=]\\s*["'])${escapeRegExp(current)}(["'])`,
 	);
+	return source.replace(pattern, `$1${next}$2`);
+}
+
+function replaceTomlDependency(
+	source: string,
+	dependency: DependencyRecord,
+	version: string,
+): string {
+	const name = escapeRegExp(dependency.packageName);
+	const current = escapeRegExp(dependency.currentRange);
+	const simple = new RegExp(`(^\\s*${name}\\s*=\\s*["'])${current}(["'])`, "m");
+	if (simple.test(source)) return source.replace(simple, `$1${version}$2`);
+	const inline = new RegExp(
+		`(^\\s*${name}\\s*=\\s*\\{[^\\n}]*?\\bversion\\s*=\\s*["'])${current}(["'])`,
+		"m",
+	);
+	return source.replace(inline, `$1${version}$2`);
 }
 
 class PackageJsonAdapter implements Adapter {
 	ecosystem = "npm" as const;
+
 	canHandle(filePath: string): boolean {
 		return path.basename(filePath) === "package.json";
 	}
+
 	parse(content: string, manifestPath: string): DependencyRecord[] {
 		const parsed: unknown = JSON.parse(content);
 		if (!parsed || typeof parsed !== "object") return [];
@@ -54,20 +73,20 @@ class PackageJsonAdapter implements Adapter {
 			const values = (parsed as Record<string, unknown>)[section];
 			if (!values || typeof values !== "object") continue;
 			for (const [name, range] of Object.entries(values)) {
-				if (typeof range === "string") {
-					const item = record(manifestPath, "npm", name, range);
-					if (item) result.push(item);
-				}
+				if (typeof range !== "string") continue;
+				const item = createRecord(manifestPath, "npm", name, range);
+				if (item) result.push(item);
 			}
 		}
 		return result;
 	}
+
 	replace(
 		content: string,
 		dependency: DependencyRecord,
 		version: string,
 	): string {
-		return replaceFirst(
+		return replaceQuotedValue(
 			content,
 			dependency.packageName,
 			dependency.currentRange,
@@ -81,133 +100,112 @@ class TomlAdapter implements Adapter {
 		public readonly ecosystem: "pypi" | "crates",
 		private readonly fileName: string,
 	) {}
+
 	canHandle(filePath: string): boolean {
 		return path.basename(filePath) === this.fileName;
 	}
+
+	isWorkspaceRoot(content: string): boolean {
+		return (
+			this.ecosystem === "crates" && /^\s*\[workspace\]\s*$/m.test(content)
+		);
+	}
+
 	parse(content: string, manifestPath: string): DependencyRecord[] {
 		const result: DependencyRecord[] = [];
 		let section = "";
 		for (const line of content.split(/\r?\n/)) {
-			const header = line.match(/^\s*\[([^\]]+)\]/)?.[1];
+			const header = line.match(/^\s*\[([^\]]+)\]\s*(?:#.*)?$/)?.[1];
 			if (header) section = header;
-			const inlineMatch = line.match(
-				/^\s*([A-Za-z0-9_.@/-]+)\s*=\s*\{[^}]*\bversion\s*=\s*["']([^"']+)["']/,
-			);
-			const match = line.match(
-				/^\s*([A-Za-z0-9_.@/-]+)\s*=\s*(?:"([^"]+)"|['"]([^'"]+)['"])/,
-			);
-			const dependencyString =
-				this.ecosystem === "pypi" && section === "project"
-					? line.match(/["']([A-Za-z0-9_.-]+)\s*([<>=!~^].*)["']/)
-					: null;
-			if (dependencyString) {
-				const item = record(
-					manifestPath,
-					"pypi",
-					dependencyString[1] ?? "",
-					dependencyString[2] ?? "",
-				);
-				if (item) result.push(item);
-			}
-			if (inlineMatch) {
-				const inlineName = inlineMatch[1] ?? "";
-				const inlineRange = inlineMatch[2] ?? "";
-				if (
-					section === "dependencies" ||
-					section === "workspace.dependencies"
-				) {
-					const item = record(
-						manifestPath,
-						this.ecosystem,
-						inlineName,
-						inlineRange,
+
+			if (this.ecosystem === "pypi") {
+				if (section === "tool.poetry.dependencies") {
+					const poetry = line.match(
+						/^\s*([A-Za-z0-9_.-]+)\s*=\s*(?:"([^"]+)"|'([^']+)'|\{[^}]*?\bversion\s*=\s*["']([^"']+)["'])/,
 					);
-					if (item) result.push(item);
+					const name = poetry?.[1];
+					const range = poetry?.[2] ?? poetry?.[3] ?? poetry?.[4];
+					if (name && name !== "python" && range) {
+						const item = createRecord(manifestPath, "pypi", name, range);
+						if (item) result.push(item);
+					}
 				}
-			}
-			if (!match) continue;
-			const name = match[1] ?? "";
-			const range = match[2] ?? match[3] ?? "";
-			const relevant =
-				this.ecosystem === "pypi"
-					? (section === "project" && name === "dependencies") ||
-						section === "tool.poetry.dependencies"
-					: section === "dependencies" || section === "workspace.dependencies";
-			if (relevant && name !== "dependencies" && name !== "python") {
-				const item = record(manifestPath, this.ecosystem, name, range);
-				if (item) result.push(item);
-			}
-			if (
-				this.ecosystem === "pypi" &&
-				section === "project" &&
-				name === "dependencies"
-			) {
-				for (const dependency of range.split(",")) {
-					const dependencyMatch = dependency
-						.trim()
-						.match(/^([A-Za-z0-9_.-]+)\s*(.*)$/);
-					if (dependencyMatch) {
-						const item = record(
+				if (section === "project") {
+					const requirement = line.match(
+						/["']([A-Za-z0-9_.-]+)(?:\[[^\]]+\])?\s*([<>=!~^][^"']*)["']/,
+					);
+					if (requirement) {
+						const item = createRecord(
 							manifestPath,
 							"pypi",
-							dependencyMatch[1] ?? "",
-							dependencyMatch[2] || "1.0.0",
+							requirement[1] ?? "",
+							requirement[2] ?? "",
 						);
 						if (item) result.push(item);
 					}
 				}
+				continue;
+			}
+
+			if (section !== "dependencies" && section !== "workspace.dependencies") {
+				continue;
+			}
+			const dependency = line.match(
+				/^\s*([A-Za-z0-9_.@/-]+)\s*=\s*(?:"([^"]+)"|'([^']+)'|\{[^}]*?\bversion\s*=\s*["']([^"']+)["'])/,
+			);
+			const name = dependency?.[1];
+			const range = dependency?.[2] ?? dependency?.[3] ?? dependency?.[4];
+			if (name && range) {
+				const item = createRecord(manifestPath, "crates", name, range);
+				if (item) result.push(item);
 			}
 		}
 		return result;
 	}
+
 	replace(
 		content: string,
 		dependency: DependencyRecord,
 		version: string,
 	): string {
-		return replaceFirst(
-			content,
-			dependency.packageName,
-			dependency.currentRange,
-			version,
-		);
+		return replaceTomlDependency(content, dependency, version);
 	}
 }
 
 class GoModAdapter implements Adapter {
 	ecosystem = "go" as const;
+
 	canHandle(filePath: string): boolean {
 		return path.basename(filePath) === "go.mod";
 	}
+
 	parse(content: string, manifestPath: string): DependencyRecord[] {
 		const result: DependencyRecord[] = [];
 		for (const line of content.split(/\r?\n/)) {
 			const match = line.match(
-				/^\s*(?:require\s+)?([^\s]+)\s+v?(\d+\.\d+\.\d+(?:[-+][^\s]+)?)\s*$/,
+				/^\s*(?:require\s+)?([^\s]+)\s+v?(\d+\.\d+\.\d+(?:[-+][^\s]+)?)\s*(?:\/\/.*)?$/,
 			);
-			if (match) {
-				const item = record(
-					manifestPath,
-					"go",
-					match[1] ?? "",
-					`v${match[2] ?? ""}`,
-				);
-				if (item) result.push(item);
-			}
+			if (!match) continue;
+			const item = createRecord(
+				manifestPath,
+				"go",
+				match[1] ?? "",
+				`v${match[2] ?? ""}`,
+			);
+			if (item) result.push(item);
 		}
 		return result;
 	}
+
 	replace(
 		content: string,
 		dependency: DependencyRecord,
 		version: string,
 	): string {
-		return content.replace(
-			new RegExp(
-				`(${dependency.packageName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+)v?\\d+\\.\\d+\\.\\d+`,
-			),
-			`$1${version.replace(/^v/, "v")}`,
+		const pattern = new RegExp(
+			`(${escapeRegExp(dependency.packageName)}\\s+)v?\\d+\\.\\d+\\.\\d+`,
 		);
+		return content.replace(pattern, `$1${version.replace(/^v/, "v")}`);
 	}
 }
 
