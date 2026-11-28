@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to DependAgent are documented in this file.
+
+## v0.1.0 Documentation and architecture
+
+- Defined the DependAgent product vision and scope.
+- Created the Product Requirements Document.
+- Created the system architecture document with core, adapter, registry, workspace, lockfile, CLI, and MCP layers.
+- Created the implementation plan.
+- Created the CLI specification.
+- Created the MCP specification.
+- Created the roadmap.
+- Created the AI agent contribution guide.
+- Added the MIT license.
+- Added the guide for adding new ecosystems.
+- Documented the MVP requirements, supported ecosystems, monorepository behavior, safety rules, CLI interface, MCP interface, testing strategy, and future milestones.
+
+## v0.1.1 Foundation
+
+- Created the TypeScript and Node.js 22 project.
+- Added CLI commands check, update, and mcp.
+- Added the MCP stdio server with three tools.
+- Added adapters for npm package.json, PyPI pyproject.toml, Go go.mod, and crates.io Cargo.toml.
+- Added recursive manifest discovery.
+- Added built in ignore directories and root gitignore support.
+- Added maximum depth and custom ignore patterns.
+- Added manifest scoped reports.
+- Added registry clients with in memory cache and request timeouts.
+- Added minor and major classification.
+- Added pinned dependency protection.
+- Added dry run mode and package and manifest filters.
+- Added targeted format preserving updates.
+- Added best effort lockfile synchronization.
+- Added workspace aware synchronization for npm, pnpm, and Cargo.
+- Added initial unit and integration tests.
+
+## v0.1.2 Discovery
+
+- Added bounded recursive traversal.
+- Added the default maximum discovery depth.
+- Added the built in ignored directories.
+- Added root gitignore processing.
+- Added custom ignore patterns.
+- Added glob pattern support.
+- Added negated ignore rule support.
+- Added detection for all four supported manifest files.
+- Added normalized relative manifest paths.
+- Added deterministic manifest result sorting.
+
+## v0.1.3 Adapters and parsing
+
+- Improved package.json parsing.
+- Added targeted version replacement without rewriting manifest formatting.
+- Added PEP 621 dependency array support.
+- Added Poetry dependency support.
+- Added Poetry inline dependency tables.
+- Added Go require block and comment support.
+- Improved Cargo dependency parsing.
+- Added Cargo inline dependency tables.
+- Added Cargo workspace detection.
+- Preserved comments and original formatting in TOML and Go files.
+- Extended the adapter interface with workspace metadata support.
