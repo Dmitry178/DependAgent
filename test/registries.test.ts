@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { RegistryService } from "../src/registries.js";
+import type { Ecosystem } from "../src/types.js";
+
+describe("registry service", () => {
+	it.each([
+		[
+			"npm",
+			"alpha",
+			"https://registry.npmjs.org/alpha/latest",
+			{ version: "1.2.3" },
+		],
+		[
+			"pypi",
+			"alpha",
+			"https://pypi.org/pypi/alpha/json",
+			{ info: { version: "2.3.4" } },
+		],
+		[
+			"crates",
+			"alpha",
+			"https://crates.io/api/v1/crates/alpha",
+			{ crate: { max_version: "3.4.5" } },
+		],
+		[
+			"go",
+			"example.com/alpha",
+			"https://proxy.golang.org/example.com/alpha/@latest",
+			{ Version: "v4.5.6" },
+		],
+	] as const)(
+		"reads the latest version from the %s registry",
+		async (ecosystem, packageName, url, body) => {
+			const calls: string[] = [];
+			const service = new RegistryService(1000, async (input) => {
+				calls.push(input);
+				return new Response(JSON.stringify(body), { status: 200 });
+			});
+
+			const version = await service.getLatest(
+				ecosystem as Ecosystem,
+				packageName,
+			);
+
+			expect(version).toMatch(/^\d+\.\d+\.\d+|^v\d+\.\d+\.\d+$/);
+			expect(calls).toEqual([url]);
+		},
+	);
+
+	it("deduplicates concurrent lookups using normalized cache keys", async () => {
+		let calls = 0;
+		const service = new RegistryService(1000, async () => {
+			calls += 1;
+			return new Response(JSON.stringify({ info: { version: "2.0.0" } }), {
+				status: 200,
+			});
+		});
+
+		const versions = await Promise.all([
+			service.getLatest("pypi", "Requests"),
+			service.getLatest("pypi", "requests"),
+			service.getLatest("pypi", "requests_"),
+		]);
+
+		expect(versions).toEqual(["2.0.0", "2.0.0", "2.0.0"]);
+		expect(calls).toBe(1);
+	});
+
+	it("reports HTTP rate limit failures", async () => {
+		const service = new RegistryService(
+			1000,
+			async () => new Response("rate limited", { status: 429 }),
+		);
+
+		await expect(service.getLatest("npm", "alpha")).rejects.toThrow(
+			"rate limit exceeded",
+		);
+	});
+});
