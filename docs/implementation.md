@@ -32,7 +32,7 @@ Status: Completed
 
 ## Phase 4: Registries and caching
 
-Status: Planned
+Status: Completed
 
 - Implement npm, PyPI, Go proxy, and crates.io clients.
 - Use `fetch` with abortable timeouts.
