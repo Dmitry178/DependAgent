@@ -37,7 +37,18 @@ DependAgent is a local TypeScript CLI and Model Context Protocol server that dis
 
 ## 4. MVP scope
 
-The MVP includes the four manifest ecosystems defined in `SPECIFICATION-v2.md`, recursive discovery, ignore rules, workspace resolution, registry caching, SemVer classification, pinned handling, format-preserving updates, lockfile synchronization, CLI commands, MCP stdio transport, and unit/integration tests with Vitest.
+The MVP includes four manifest ecosystems, recursive discovery, ignore rules, workspace resolution, registry caching, SemVer classification, pinned handling, format-preserving updates, lockfile synchronization, CLI commands, MCP stdio transport, and unit/integration tests with Vitest.
+
+Supported ecosystems:
+
+| Ecosystem | Manifest | Registry |
+| --- | --- | --- |
+| JavaScript and TypeScript | package.json | npm registry |
+| Python | pyproject.toml | PyPI JSON API |
+| Go | go.mod | proxy.golang.org |
+| Rust | Cargo.toml | crates.io API |
+
+The architecture must use Adapter and Strategy patterns so adding an ecosystem does not change core business logic.
 
 ## 5. Out of scope for MVP
 
@@ -50,24 +61,35 @@ The MVP includes the four manifest ecosystems defined in `SPECIFICATION-v2.md`, 
 
 ## 6. Functional requirements
 
+- The default project path is the current working directory.
+- Discovery is recursive and defaults to a maximum depth of five directory levels.
+- Discovery skips node_modules, .git, .venv, venv, env, __pycache__, target, vendor, dist, build, .next, .turbo, and .cache.
+- Discovery applies root .gitignore rules and user supplied glob exclusions.
+- The core dependency identity is scoped to manifest path, ecosystem, package name, current range, and latest version.
 - `check` reports only dependencies with available updates.
 - Reports are grouped by relative manifest path.
 - Updates are classified as minor when the major component is unchanged and major otherwise.
+- A major update changes X in X.Y.Z. A minor update changes Y or Z while keeping X unchanged.
 - Pinned requirements are reported as skipped and never modified.
+- Unprefixed exact versions and exact equality constraints are pinned. Prefixes such as caret, tilde, comparison operators, and Go v versions are preserved.
 - Flexible prefixes are preserved during replacement.
 - Registry requests are parallelized and deduplicated in memory per run.
 - Discovery defaults to five directory levels and supports explicit depth and ignore patterns.
 - Update commands support package and manifest/path filters, dry-run mode, and lockfile synchronization control.
+- Minor updates are the default update mode and major updates require explicit opt-in.
+- Workspace lockfiles are synchronized once at the workspace root.
+- Independent Python and Go projects synchronize from their manifest directories.
 - Missing or failing package managers produce warnings rather than uncaught exceptions.
 - MCP tools return structured results and have descriptions suitable for LLM tool selection.
 
 ## 7. Non-functional requirements
 
-- Node.js 20 or newer.
+- Node.js 22 or newer.
 - TypeScript strict mode.
 - No `any`.
 - English-only source code, comments, CLI output, and project documentation.
 - Network timeouts and rate-limit/error handling.
+- Published package managers are optional for checks but required for lockfile synchronization.
 - No destructive Git operations in the MVP.
 - Formatting-preserving manifest edits.
 
@@ -83,3 +105,4 @@ The MVP includes the four manifest ecosystems defined in `SPECIFICATION-v2.md`, 
 - Lockfile command failures are represented as warnings.
 - CLI JSON and MCP responses are deterministic and schema-compliant.
 - Unit and integration tests cover SemVer, parsing, discovery, workspace resolution, caching, and pinned/range behavior.
+- The package can be installed and launched through npx dependagent.
