@@ -14,6 +14,8 @@ All tool descriptions and schemas must clearly communicate safety behavior, mani
 
 Purpose: recursively inspect a project and return outdated dependencies grouped by manifest path. It does not modify files.
 
+The scan uses the current working directory when `projectPath` is omitted, defaults to five levels, applies the root `.gitignore`, and skips built in generated, vendor, and environment directories.
+
 Input:
 
 ```json
@@ -74,6 +76,8 @@ Input:
 ```
 
 Each dependency item includes its package name, current range, latest version, and classification. Update responses additionally include changed files, skipped items, and lockfile warnings.
+
+Minor updates keep the current major version. Major updates are potentially breaking and are never applied by the minor tool. Pinned dependencies are returned in `pinned` and are never modified. Registry failures and lockfile failures are returned in `warnings`.
 
 ## Recommended agent flow
 
