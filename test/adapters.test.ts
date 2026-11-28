@@ -35,10 +35,39 @@ describe("ecosystem adapters", () => {
 		expect(dependencies[0]?.packageName).toBe("requests");
 	});
 
+	it("parses PEP 621 dependency arrays", () => {
+		const adapter = adapters.find((item) => item.ecosystem === "pypi");
+		const source =
+			'[project]\ndependencies = [\n  "requests>=2.30.0",\n  "click~=8.1.0",\n]\n';
+		const dependencies = adapter?.parse(source, "pyproject.toml") ?? [];
+		expect(dependencies.map((item) => item.packageName)).toEqual([
+			"requests",
+			"click",
+		]);
+	});
+
+	it("parses Poetry inline dependency tables", () => {
+		const adapter = adapters.find((item) => item.ecosystem === "pypi");
+		const source =
+			'[tool.poetry.dependencies]\nhttpx = { version = "^0.27.0", optional = true }\n';
+		const dependencies = adapter?.parse(source, "pyproject.toml") ?? [];
+		expect(dependencies[0]?.currentRange).toBe("^0.27.0");
+		const httpx = dependencies[0];
+		expect(httpx).toBeDefined();
+		if (adapter && httpx) {
+			expect(adapter.replace(source, httpx, "^0.28.0")).toContain(
+				'version = "^0.28.0"',
+			);
+		}
+	});
+
 	it("parses Go module requirements", () => {
 		const adapter = adapters.find((item) => item.ecosystem === "go");
 		const dependencies =
-			adapter?.parse("require example.com/alpha v1.2.3\n", "go.mod") ?? [];
+			adapter?.parse(
+				"require (\n\texample.com/alpha v1.2.3 // indirect\n)\n",
+				"go.mod",
+			) ?? [];
 		expect(dependencies[0]?.packageName).toBe("example.com/alpha");
 		expect(dependencies[0]?.currentVersion).toBe("1.2.3");
 	});
@@ -49,5 +78,21 @@ describe("ecosystem adapters", () => {
 			adapter?.parse('[dependencies]\nserde = "1.0.0"\n', "Cargo.toml") ?? [];
 		expect(dependencies[0]?.packageName).toBe("serde");
 		expect(dependencies[0]?.constraintKind).toBe("pinned");
+	});
+
+	it("parses Cargo inline tables and detects workspaces", () => {
+		const adapter = adapters.find((item) => item.ecosystem === "crates");
+		const source =
+			'[workspace]\nmembers = ["crates/app"]\n\n[workspace.dependencies]\nserde = { version = "1.0.0", features = ["derive"] }\n';
+		const dependencies = adapter?.parse(source, "Cargo.toml") ?? [];
+		expect(dependencies[0]?.packageName).toBe("serde");
+		expect(adapter?.isWorkspaceRoot?.(source)).toBe(true);
+		const serde = dependencies[0];
+		expect(serde).toBeDefined();
+		if (adapter && serde) {
+			expect(adapter.replace(source, serde, "1.1.0")).toContain(
+				'version = "1.1.0"',
+			);
+		}
 	});
 });
