@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { DependAgent } from "./engine.js";
+import { PACKAGE_VERSION } from "./version.js";
 
 const input = {
 	projectPath: z.string().optional(),
@@ -11,7 +12,10 @@ const input = {
 };
 
 export async function startMcpServer(): Promise<void> {
-	const server = new McpServer({ name: "dependagent", version: "0.1.0" });
+	const server = new McpServer({
+		name: "dependagent",
+		version: PACKAGE_VERSION,
+	});
 	server.tool(
 		"check_dependencies",
 		"Recursively scan a project for outdated JavaScript, Python, Go, and Rust dependencies. Results are grouped by manifest path and divided into minor, major, and pinned updates. This tool never changes files.",

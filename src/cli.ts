@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { DependAgent } from "./engine.js";
 import type { OperationResult } from "./types.js";
+import { PACKAGE_VERSION } from "./version.js";
 
 function print(result: OperationResult, json: boolean): void {
 	if (json) {
@@ -36,7 +37,7 @@ function print(result: OperationResult, json: boolean): void {
 }
 
 export async function runCli(argv: string[]): Promise<void> {
-	const program = new Command().name("dependagent").version("0.1.0");
+	const program = new Command().name("dependagent").version(PACKAGE_VERSION);
 	program
 		.command("check", { isDefault: true })
 		.argument("[path]")
