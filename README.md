@@ -13,7 +13,7 @@ The project is currently in the documentation and architecture phase. The MVP wi
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 22 or newer
 - The native package manager is optional for dependency checks, but required for lockfile synchronization
 
 ## Quick start
