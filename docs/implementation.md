@@ -2,20 +2,21 @@
 
 ## Phase 1: Foundation
 
-Status: Completed
-
 - Initialize a Node.js 22 TypeScript package.
 - Enable strict type checking and Vitest.
 - Define domain types, application service interfaces, and deterministic result models.
 
+Status: Completed
+
 ## Phase 2: Discovery
 
-Status: Planned
 
 - Implement bounded recursive traversal.
 - Apply built-in ignored directories, root `.gitignore`, and user glob patterns.
 - Detect `package.json`, `pyproject.toml`, `go.mod`, and `Cargo.toml`.
 - Normalize and preserve relative manifest paths.
+
+Status: Completed
 
 ## Phase 3: Adapters and parsing
 
