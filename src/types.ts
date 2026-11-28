@@ -45,6 +45,7 @@ export interface Adapter {
 		dependency: DependencyRecord,
 		version: string,
 	): string;
+	isWorkspaceRoot?(content: string): boolean;
 }
 
 export interface RegistryClient {
