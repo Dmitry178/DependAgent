@@ -5,12 +5,15 @@
 ### `dependagent check [path]`
 
 Checks supported manifests without changing files. Omitting the command is an alias for `check`.
+When path is omitted, the command scans the current working directory.
 
 Options:
 
 - `--json`: emit machine-readable JSON
 - `--depth <number>`: maximum discovery depth; default `5`
 - `--ignore <glob>`: add an ignored path pattern; repeatable
+
+Discovery always skips node_modules, .git, .venv, venv, env, __pycache__, target, vendor, dist, build, .next, .turbo, and .cache. The root .gitignore is also applied.
 
 ### `dependagent update [packages...]`
 
@@ -24,6 +27,8 @@ Options:
 - `--dry-run`: show planned changes without writing
 - `--no-sync`: skip lockfile synchronization
 
+Package arguments restrict the update to named packages. The path option restricts discovery to a service directory and the manifest option restricts the operation to one manifest. Without `--major`, major updates are reported but not changed.
+
 ### `dependagent mcp`
 
 Starts the MCP server over stdio. Protocol messages are read from stdin and written to stdout. Logs must not corrupt stdout.
@@ -31,6 +36,8 @@ Starts the MCP server over stdio. Protocol messages are read from stdin and writ
 ## Output
 
 Human output is grouped by relative manifest path and then by `Minor updates`, `Major updates`, and `Pinned updates skipped`. JSON output contains equivalent structured groups and warnings.
+
+Minor output uses the form `package-name: current-range -> latest-version`. Pinned items include the text `[pinned - skipped]`.
 
 ## Exit codes
 
