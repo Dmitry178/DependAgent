@@ -1,0 +1,84 @@
+# MCP Specification
+
+## Transport
+
+DependAgent runs as an MCP server over stdio:
+
+```bash
+npx dependagent mcp
+```
+
+All tool descriptions and schemas must clearly communicate safety behavior, manifest scope, and the difference between minor and major updates.
+
+## `check_dependencies`
+
+Purpose: recursively inspect a project and return outdated dependencies grouped by manifest path. It does not modify files.
+
+Input:
+
+```json
+{
+  "projectPath": "string, optional",
+  "maxDepth": "number, optional",
+  "ignorePatterns": ["string, optional"]
+}
+```
+
+## `update_minor_dependencies`
+
+Purpose: update non-pinned dependencies within their current major version.
+
+Input:
+
+```json
+{
+  "projectPath": "string, optional",
+  "manifestPaths": ["string, optional"],
+  "packages": ["string, optional"],
+  "syncLockfile": "boolean, default true"
+}
+```
+
+## `update_major_dependencies`
+
+Purpose: explicitly update non-pinned dependencies across major versions. The response must warn that breaking changes may occur.
+
+Input:
+
+```json
+{
+  "projectPath": "string, optional",
+  "manifestPaths": ["string, optional"],
+  "packages": ["string, optional"],
+  "syncLockfile": "boolean, default true"
+}
+```
+
+## Result shape
+
+```json
+{
+  "projectPath": "string",
+  "manifests": [
+    {
+      "path": "string",
+      "ecosystem": "npm | pypi | go | crates",
+      "minor": [],
+      "major": [],
+      "pinned": []
+    }
+  ],
+  "changes": [],
+  "warnings": []
+}
+```
+
+Each dependency item includes its package name, current range, latest version, and classification. Update responses additionally include changed files, skipped items, and lockfile warnings.
+
+## Recommended agent flow
+
+1. Call `check_dependencies`.
+2. Review manifest paths and pinned items.
+3. Call `update_minor_dependencies` for safe updates.
+4. Use `update_major_dependencies` only after explicit approval.
+5. Run project tests or builds after updates.
