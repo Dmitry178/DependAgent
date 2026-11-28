@@ -18,24 +18,87 @@ export const ignoredDirectories = new Set([
 	".cache",
 ]);
 
-function globToRegExp(pattern: string): RegExp {
-	const escaped = pattern
-		.replace(/[.+^${}()|[\]\\]/g, "\\$&")
-		.replace(/\*\*/g, ".*")
-		.replace(/\*/g, "[^/]*");
-	return new RegExp(`^${escaped}$`);
+interface IgnoreRule {
+	pattern: string;
+	negated: boolean;
 }
 
-async function readGitignore(root: string): Promise<RegExp[]> {
+function normalizePattern(pattern: string): string {
+	return pattern
+		.trim()
+		.replaceAll("\\", "/")
+		.replace(/^\/+/, "")
+		.replace(/\/+$/, "");
+}
+
+function globToRegExp(pattern: string): RegExp {
+	const normalized = normalizePattern(pattern);
+	let expression = "";
+	for (let index = 0; index < normalized.length; index += 1) {
+		const character = normalized[index];
+		const next = normalized[index + 1];
+		if (character === "*" && next === "*") {
+			expression += ".*";
+			index += 1;
+		} else if (character === "*") {
+			expression += "[^/]*";
+		} else if (character === "?") {
+			expression += "[^/]";
+		} else {
+			expression += character?.replace(/[.+^${}()|[\]\\]/g, "\\$&") ?? "";
+		}
+	}
+	return new RegExp(`^${expression}$`);
+}
+
+export function matchesIgnorePattern(
+	relativePath: string,
+	pattern: string,
+): boolean {
+	const normalizedPath = relativePath.replaceAll("\\", "/").replace(/^\/+/, "");
+	const normalizedPattern = normalizePattern(pattern);
+	if (!normalizedPattern) return false;
+	if (!normalizedPattern.includes("/")) {
+		const segmentPattern = globToRegExp(normalizedPattern);
+		return normalizedPath
+			.split("/")
+			.some((segment) => segmentPattern.test(segment));
+	}
+	if (globToRegExp(normalizedPattern).test(normalizedPath)) return true;
+	return (
+		normalizedPattern.endsWith("/**") &&
+		normalizedPath.startsWith(`${normalizedPattern.slice(0, -3)}/`)
+	);
+}
+
+function parseIgnoreRules(content: string): IgnoreRule[] {
+	return content
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line && !line.startsWith("#"))
+		.map((line) => ({
+			pattern: line.startsWith("\\!") ? line.slice(1) : line.replace(/^!/, ""),
+			negated: line.startsWith("!") && !line.startsWith("\\!"),
+		}));
+}
+
+async function readGitignore(root: string): Promise<IgnoreRule[]> {
 	try {
-		const content = await fs.readFile(path.join(root, ".gitignore"), "utf8");
-		return content
-			.split(/\r?\n/)
-			.filter((line) => line && !line.startsWith("#"))
-			.map(globToRegExp);
+		return parseIgnoreRules(
+			await fs.readFile(path.join(root, ".gitignore"), "utf8"),
+		);
 	} catch {
 		return [];
 	}
+}
+
+function isIgnored(relativePath: string, rules: IgnoreRule[]): boolean {
+	let ignored = false;
+	for (const rule of rules) {
+		if (matchesIgnorePattern(relativePath, rule.pattern))
+			ignored = !rule.negated;
+	}
+	return ignored;
 }
 
 export async function discoverManifests(
@@ -43,7 +106,11 @@ export async function discoverManifests(
 	options: DiscoveryOptions,
 ): Promise<string[]> {
 	const gitignore = await readGitignore(root);
-	const custom = options.ignorePatterns.map(globToRegExp);
+	const custom = options.ignorePatterns.map((pattern) => ({
+		pattern: pattern.replace(/^!/, ""),
+		negated: pattern.startsWith("!"),
+	}));
+	const rules = [...gitignore, ...custom];
 	const result: string[] = [];
 	const supported = new Set([
 		"package.json",
@@ -55,27 +122,27 @@ export async function discoverManifests(
 	async function visit(directory: string, depth: number): Promise<void> {
 		if (depth > options.maxDepth) return;
 		const relative = path.relative(root, directory).split(path.sep).join("/");
-		if (
-			relative &&
-			[...gitignore, ...custom].some((pattern) => pattern.test(relative))
-		)
-			return;
+		if (relative && isIgnored(relative, rules)) return;
 		let entries: import("node:fs").Dirent[];
 		try {
 			entries = await fs.readdir(directory, { withFileTypes: true });
 		} catch {
 			return;
 		}
-		await Promise.all(
-			entries.map(async (entry) => {
-				if (entry.isDirectory()) {
-					if (!ignoredDirectories.has(entry.name))
-						await visit(path.join(directory, entry.name), depth + 1);
-				} else if (supported.has(entry.name)) {
-					result.push(path.join(directory, entry.name));
-				}
-			}),
-		);
+		for (const entry of entries) {
+			const entryPath = path.join(directory, entry.name);
+			const relativeEntry = path
+				.relative(root, entryPath)
+				.split(path.sep)
+				.join("/");
+			if (isIgnored(relativeEntry, rules)) continue;
+			if (entry.isDirectory()) {
+				if (!ignoredDirectories.has(entry.name))
+					await visit(entryPath, depth + 1);
+			} else if (supported.has(entry.name)) {
+				result.push(entryPath);
+			}
+		}
 	}
 	await visit(root, 0);
 	return result.sort();
