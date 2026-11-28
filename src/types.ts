@@ -1,0 +1,52 @@
+export type Ecosystem = "npm" | "pypi" | "go" | "crates";
+export type ConstraintKind = "pinned" | "range";
+export type UpdateKind = "minor" | "major";
+
+export interface DependencyRecord {
+	manifestPath: string;
+	ecosystem: Ecosystem;
+	packageName: string;
+	currentRange: string;
+	currentVersion: string;
+	constraintKind: ConstraintKind;
+}
+
+export interface UpdateRecord extends DependencyRecord {
+	latestVersion: string;
+	kind: UpdateKind;
+}
+
+export interface ManifestReport {
+	path: string;
+	ecosystem: Ecosystem;
+	minor: UpdateRecord[];
+	major: UpdateRecord[];
+	pinned: UpdateRecord[];
+}
+
+export interface OperationResult {
+	projectPath: string;
+	manifests: ManifestReport[];
+	changes: string[];
+	warnings: string[];
+}
+
+export interface DiscoveryOptions {
+	maxDepth: number;
+	ignorePatterns: string[];
+}
+
+export interface Adapter {
+	ecosystem: Ecosystem;
+	canHandle(filePath: string): boolean;
+	parse(content: string, manifestPath: string): DependencyRecord[];
+	replace(
+		content: string,
+		dependency: DependencyRecord,
+		version: string,
+	): string;
+}
+
+export interface RegistryClient {
+	getLatest(packageName: string): Promise<string>;
+}
