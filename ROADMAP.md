@@ -2,104 +2,106 @@
 
 ## v0.1.0 Documentation and architecture
 
-Status Completed
+Status: Completed
 
-Product requirements and technical specifications Completed
-System architecture and data flow documentation Completed
-Implementation plan Completed
-CLI and MCP specifications Completed
-AI agent guide and ecosystem extension guide Completed
-MIT license and project documentation Completed
+- [x] Product requirements and technical specifications
+- [x] System architecture and data flow documentation
+- [x] Implementation plan
+- [x] CLI and MCP specifications
+- [x] AI agent guide and ecosystem extension guide
+- [x] MIT license and project documentation
 
 ## v0.1.1 Foundation
 
-Status Completed
+Status: Completed
 
-TypeScript and Node.js project foundation Completed
-CLI and MCP stdio server Completed
-Initial ecosystem adapter structure Completed
-Initial registry client structure Completed
-Initial dependency classification structure Completed
-Initial update engine and lockfile runner structure Completed
-Initial unit and integration tests Completed
+- [x] TypeScript and Node.js project foundation
+- [x] CLI and MCP stdio server
+- [x] Initial ecosystem adapter structure
+- [x] Initial registry client structure
+- [x] Initial dependency classification structure
+- [x] Initial update engine and lockfile runner structure
+- [x] Initial unit and integration tests
 
 ## v0.1.2 Discovery
 
-Status Completed
+Status: Completed
 
-Bounded recursive traversal Completed
-Built in ignored directories Completed
-Root gitignore processing Completed
-Custom glob patterns Completed
-Negated ignore rules Completed
-Supported manifest detection Completed
-Normalized relative paths Completed
-Deterministic result sorting Completed
+- [x] Bounded recursive traversal
+- [x] Built in ignored directories
+- [x] Root gitignore processing
+- [x] Custom glob patterns
+- [x] Negated ignore rules
+- [x] Supported manifest detection
+- [x] Normalized relative paths
+- [x] Deterministic result sorting
 
 ## v0.1.3 Adapters and parsing
 
-Status Completed
+Status: Completed
 
-Package json parsing Completed
-PEP 621 and Poetry parsing Completed
-Go module parsing Completed
-Cargo dependency and workspace parsing Completed
-Format preserving targeted replacements Completed
-Workspace metadata support Completed
+- [x] Package json parsing
+- [x] PEP 621 and Poetry parsing
+- [x] Go module parsing
+- [x] Cargo dependency and workspace parsing
+- [x] Format preserving targeted replacements
+- [x] Workspace metadata support
 
 ## v0.1.4 Registries and caching
 
-Status Planned
+Status: Completed
 
-Registry clients and per run caching Planned
-Concurrent requests and timeout handling Planned
-Rate limit and network error handling Planned
+- [x] Registry clients and per run caching
+- [x] Concurrent requests and timeout handling
+- [x] Rate limit and network error handling
 
 ## v0.1.5 Classification and planning
 
-Status Planned
+Status: Planned
 
-Complete SemVer classification Planned
-Complete pinned and range handling Planned
-Manifest scoped update planning Planned
+- [ ] Complete SemVer classification
+- [ ] Complete pinned and range handling
+- [ ] Manifest scoped update planning
 
 ## v0.1.6 Mutation and lockfiles
 
-Status Planned
+Status: Planned
 
-Format preserving mutation workflows Planned
-Workspace aware lockfile synchronization Planned
-Isolated project lockfile runners Planned
+- [ ] Format preserving mutation workflows
+- [ ] Workspace aware lockfile synchronization
+- [ ] Isolated project lockfile runners
 
 ## v0.1.7 Interfaces and tests
 
-Status Planned
+Status: In progress
 
-Complete CLI rendering and exit codes Planned
-Complete MCP integration Planned
-Full integration and cache test coverage Planned
+- [ ] Complete CLI rendering and exit codes
+- [ ] Complete MCP integration
+- [ ] Full integration and cache test coverage
 
 ## v0.2.0 Smart upgrades and verification
 
-Status Planned
+Status: Planned
 
-Smart Major Stepping Planned
-Peer dependency compatibility analysis Planned
-AI assisted changelog and migration hints Planned
-Sequential major updates with test command Planned
-Automatic restore and rollback Planned
+- [ ] Smart Major Stepping
+- [ ] Peer dependency compatibility analysis
+- [ ] AI assisted changelog and migration hints
+- [ ] Sequential major updates with test command
+- [ ] Automatic restore and rollback
 
 ## v0.3.0 Containers and CI and CD
 
-Status Planned
+Status: Planned
 
-Dockerfile and Docker Compose support Planned
-GitHub Actions workflow dependency support Planned
-Docker Hub, GHCR, and GitHub release and tag integrations Planned
+- [ ] Dockerfile and Docker Compose support
+- [ ] GitHub Actions workflow dependency support
+- [ ] Docker Hub, GHCR, and GitHub release and tag integrations
 
 ## Future
 
-Supply chain cooldown filtering Planned
-Maven, Gradle Kotlin DSL, and .NET project support Planned
-Additional registries and enterprise authentication Planned
-Configurable policies and organization wide rules Planned
+Status: Planned
+
+- [ ] Supply chain cooldown filtering
+- [ ] Maven, Gradle Kotlin DSL, and .NET project support
+- [ ] Additional registries and enterprise authentication
+- [ ] Configurable policies and organization wide rules
