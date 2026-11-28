@@ -22,4 +22,65 @@ describe("manifest discovery", () => {
 		});
 		expect(files).toEqual([path.join(root, "app", "package.json")]);
 	});
+
+	it("applies root gitignore patterns", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-gitignore-"),
+		);
+		await fs.mkdir(path.join(root, "services", "api"), { recursive: true });
+		await fs.mkdir(path.join(root, "examples", "sample"), { recursive: true });
+		await fs.writeFile(path.join(root, ".gitignore"), "examples/**\n");
+		await fs.writeFile(
+			path.join(root, "services", "api", "go.mod"),
+			"module example.com/api\n",
+		);
+		await fs.writeFile(
+			path.join(root, "examples", "sample", "package.json"),
+			"{}",
+		);
+
+		const files = await discoverManifests(root, {
+			maxDepth: 5,
+			ignorePatterns: [],
+		});
+
+		expect(files).toEqual([path.join(root, "services", "api", "go.mod")]);
+	});
+
+	it("applies custom ignore patterns", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-custom-ignore-"),
+		);
+		await fs.mkdir(path.join(root, "apps", "web"), { recursive: true });
+		await fs.mkdir(path.join(root, "apps", "admin"), { recursive: true });
+		await fs.writeFile(path.join(root, "apps", "web", "package.json"), "{}");
+		await fs.writeFile(path.join(root, "apps", "admin", "package.json"), "{}");
+
+		const files = await discoverManifests(root, {
+			maxDepth: 5,
+			ignorePatterns: ["apps/admin/**"],
+		});
+
+		expect(files).toEqual([path.join(root, "apps", "web", "package.json")]);
+	});
+
+	it("does not descend beyond the configured depth", async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "dependagent-depth-"));
+		await fs.mkdir(path.join(root, "one", "two"), { recursive: true });
+		await fs.writeFile(path.join(root, "package.json"), "{}");
+		await fs.writeFile(path.join(root, "one", "package.json"), "{}");
+		await fs.writeFile(path.join(root, "one", "two", "package.json"), "{}");
+
+		const files = await discoverManifests(root, {
+			maxDepth: 1,
+			ignorePatterns: [],
+		});
+
+		expect(files).toEqual(
+			[
+				path.join(root, "one", "package.json"),
+				path.join(root, "package.json"),
+			].sort(),
+		);
+	});
 });
