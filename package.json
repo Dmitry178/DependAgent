@@ -1,6 +1,6 @@
 {
   "name": "dependagent",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "A local dependency update CLI and MCP server for polyglot repositories.",
   "type": "module",
   "bin": {
