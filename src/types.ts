@@ -31,6 +31,7 @@ export interface ManifestReport {
 
 export interface OperationResult {
 	projectPath: string;
+	discoveredManifests: number;
 	manifests: ManifestReport[];
 	changes: string[];
 	warnings: string[];
