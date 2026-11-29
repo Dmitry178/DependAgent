@@ -164,7 +164,13 @@ export class DependAgent {
 			if (report.minor.length || report.major.length || report.pinned.length)
 				manifests.push(report);
 		}
-		return { projectPath, manifests, changes, warnings };
+		return {
+			projectPath,
+			discoveredManifests: discovery.manifests.length,
+			manifests,
+			changes,
+			warnings,
+		};
 	}
 
 	private async resolveSyncScope(manifestPath: string): Promise<LockfileScope> {
