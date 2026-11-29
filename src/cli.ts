@@ -42,7 +42,8 @@ export async function runCli(argv: string[]): Promise<void> {
 		.command("check", { isDefault: true })
 		.argument("[path]")
 		.option("--json")
-		.option("--depth <number>", "maximum discovery depth", "5")
+		.option("--depth <number>", "maximum discovery depth")
+		.option("--no-cache", "ignore and refresh the discovery cache")
 		.option(
 			"--ignore <glob>",
 			"ignored glob",
@@ -52,12 +53,18 @@ export async function runCli(argv: string[]): Promise<void> {
 		.action(
 			async (
 				projectPath: string | undefined,
-				options: { json?: boolean; depth: string; ignore: string[] },
+				options: {
+					json?: boolean;
+					depth: string;
+					ignore: string[];
+					cache?: boolean;
+				},
 			) => {
 				const result = await new DependAgent().check({
 					projectPath,
-					maxDepth: Number(options.depth),
+					maxDepth: options.depth ? Number(options.depth) : undefined,
 					ignorePatterns: options.ignore,
+					noCache: options.cache === false,
 				});
 				print(result, Boolean(options.json));
 			},
@@ -68,8 +75,16 @@ export async function runCli(argv: string[]): Promise<void> {
 		.option("--major")
 		.option("--path <dir>")
 		.option("--manifest <file>")
+		.option("--depth <number>", "maximum discovery depth")
+		.option(
+			"--ignore <glob>",
+			"ignored glob",
+			(value, values: string[]) => [...values, value],
+			[],
+		)
 		.option("--dry-run")
 		.option("--no-sync")
+		.option("--no-cache", "ignore and refresh the discovery cache")
 		.action(
 			async (
 				packages: string[],
@@ -77,8 +92,11 @@ export async function runCli(argv: string[]): Promise<void> {
 					major?: boolean;
 					path?: string;
 					manifest?: string;
+					depth?: string;
+					ignore: string[];
 					dryRun?: boolean;
 					syncLockfile?: boolean;
+					cache?: boolean;
 				},
 			) => {
 				const manifestPaths = options.manifest ? [options.manifest] : undefined;
@@ -86,9 +104,12 @@ export async function runCli(argv: string[]): Promise<void> {
 					projectPath: options.path,
 					packages,
 					manifestPaths,
+					maxDepth: options.depth ? Number(options.depth) : undefined,
+					ignorePatterns: options.ignore,
 					allowMajor: Boolean(options.major),
 					dryRun: Boolean(options.dryRun),
 					syncLockfile: options.syncLockfile,
+					noCache: options.cache === false,
 				});
 				print(result, false);
 			},
