@@ -107,3 +107,13 @@ All notable changes to DependAgent are documented in this file.
 - Added Git manifest discovery with a two-second timeout and filesystem fallback.
 - Added CLI --no-cache and MCP refreshCache controls.
 - Added manifest cache and configuration tests.
+
+## v0.1.8 Interfaces and tests
+
+- Added documented CLI exit codes for successful checks, missing manifests, and available updates.
+- Added strict CLI depth validation and cache controls.
+- Added complete MCP tool schemas including cache refresh and discovery options.
+- Added structured MCP operation errors.
+- Added polyglot monorepository and MCP integration tests.
+- Added GitHub Actions CI validation and npm publication workflows.
+- Added npm package content verification before publication.
