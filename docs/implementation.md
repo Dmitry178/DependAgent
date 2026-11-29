@@ -89,7 +89,7 @@ Status: Completed
 
 ### Phase 1.8: Interfaces and tests
 
-Status: In progress
+Status: Completed
 
 - Implement CLI rendering and exit codes.
 - Implement MCP tool registration, descriptions, and schemas.
