@@ -42,7 +42,7 @@ Status: Completed
 
 ## Phase 5: Classification and planning
 
-Status: Planned
+Status: Completed
 
 - Parse current versions and prefixes.
 - Identify pinned versus flexible constraints.
@@ -63,7 +63,7 @@ Status: Planned
 
 ## Phase 7: Interfaces and tests
 
-Status: Planned
+Status: In progress
 
 - Implement CLI rendering and exit codes.
 - Implement MCP tool registration, descriptions, and schemas.
