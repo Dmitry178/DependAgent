@@ -1,8 +1,12 @@
-import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { adapters } from "./adapters.js";
 import { discoverManifests } from "./discovery.js";
+import {
+	type LockfileScope,
+	resolveLockfileScope,
+	runLockfile,
+} from "./lockfiles.js";
 import { planManifestUpdates } from "./planning.js";
 import { RegistryService } from "./registries.js";
 import type {
@@ -139,12 +143,7 @@ export class DependAgent {
 					const scope = await this.resolveSyncScope(filePath);
 					if (!syncedScopes.has(scope.key)) {
 						syncedScopes.add(scope.key);
-						await this.syncLockfile(
-							scope.manifestPath,
-							scope.cwd,
-							projectPath,
-							warnings,
-						);
+						await this.syncLockfile(scope, projectPath, warnings);
 					}
 				}
 			}
@@ -154,108 +153,15 @@ export class DependAgent {
 		return { projectPath, manifests, changes, warnings };
 	}
 
-	private async resolveSyncScope(
-		manifestPath: string,
-	): Promise<{ key: string; manifestPath: string; cwd: string }> {
-		const fileName = path.basename(manifestPath);
-		if (fileName !== "package.json" && fileName !== "Cargo.toml") {
-			return {
-				key: manifestPath,
-				manifestPath,
-				cwd: path.dirname(manifestPath),
-			};
-		}
-		let current = path.dirname(manifestPath);
-		const filesystemRoot = path.parse(current).root;
-		while (true) {
-			const workspaceMarker =
-				fileName === "Cargo.toml"
-					? path.join(current, "Cargo.toml")
-					: path.join(current, "pnpm-workspace.yaml");
-			const packageMarker = path.join(current, "package.json");
-			const hasWorkspaceMarker =
-				(await this.exists(workspaceMarker)) &&
-				(fileName === "Cargo.toml"
-					? (await fs.readFile(workspaceMarker, "utf8")).includes("[workspace]")
-					: true);
-			let hasPackageWorkspace = false;
-			if (await this.exists(packageMarker)) {
-				try {
-					const packageJson: unknown = JSON.parse(
-						await fs.readFile(packageMarker, "utf8"),
-					);
-					hasPackageWorkspace = Boolean(
-						packageJson &&
-							typeof packageJson === "object" &&
-							"workspaces" in packageJson,
-					);
-				} catch {
-					/* Ignore unrelated malformed parent package files. */
-				}
-			}
-			if (hasWorkspaceMarker || hasPackageWorkspace) {
-				return {
-					key: current,
-					manifestPath: path.join(current, fileName),
-					cwd: current,
-				};
-			}
-			if (current === filesystemRoot) break;
-			current = path.dirname(current);
-		}
-		return { key: manifestPath, manifestPath, cwd: path.dirname(manifestPath) };
-	}
-
-	private async exists(filePath: string): Promise<boolean> {
-		try {
-			await fs.access(filePath);
-			return true;
-		} catch {
-			return false;
-		}
+	private async resolveSyncScope(manifestPath: string): Promise<LockfileScope> {
+		return resolveLockfileScope(manifestPath);
 	}
 
 	private async syncLockfile(
-		manifestPath: string,
-		workingDirectory: string,
+		scope: LockfileScope,
 		projectPath: string,
 		warnings: string[],
 	): Promise<void> {
-		const name = path.basename(manifestPath);
-		const command =
-			name === "package.json"
-				? "npm"
-				: name === "pyproject.toml"
-					? "uv"
-					: name === "go.mod"
-						? "go"
-						: "cargo";
-		const args =
-			name === "package.json"
-				? ["install"]
-				: name === "pyproject.toml"
-					? ["lock"]
-					: name === "go.mod"
-						? ["mod", "tidy"]
-						: ["update"];
-		await new Promise<void>((resolve) => {
-			const child = spawn(command, args, {
-				cwd: workingDirectory,
-				stdio: "ignore",
-			});
-			child.on("error", () => {
-				warnings.push(
-					`Warning: '${command}' not found in PATH, lockfile was not updated for ${path.relative(projectPath, workingDirectory)}`,
-				);
-				resolve();
-			});
-			child.on("close", (code) => {
-				if (code !== 0)
-					warnings.push(
-						`Warning: '${command}' failed, lockfile was not updated for ${path.relative(projectPath, workingDirectory)}`,
-					);
-				resolve();
-			});
-		});
+		await runLockfile(scope, projectPath, warnings);
 	}
 }
