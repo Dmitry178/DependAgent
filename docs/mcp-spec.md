@@ -22,9 +22,13 @@ Input:
 {
   "projectPath": "string, optional",
   "maxDepth": "number, optional",
-  "ignorePatterns": ["string, optional"]
+  "ignorePatterns": ["string, optional"],
+  "manifestPaths": ["string, optional"],
+  "refreshCache": "boolean, optional"
 }
 ```
+
+When `refreshCache` is `true`, the existing discovery cache is ignored and replaced after a successful scan.
 
 ## `update_minor_dependencies`
 
@@ -37,7 +41,10 @@ Input:
   "projectPath": "string, optional",
   "manifestPaths": ["string, optional"],
   "packages": ["string, optional"],
-  "syncLockfile": "boolean, default true"
+  "syncLockfile": "boolean, default true",
+  "maxDepth": "number, optional",
+  "ignorePatterns": ["string, optional"],
+  "refreshCache": "boolean, optional"
 }
 ```
 
@@ -52,7 +59,10 @@ Input:
   "projectPath": "string, optional",
   "manifestPaths": ["string, optional"],
   "packages": ["string, optional"],
-  "syncLockfile": "boolean, default true"
+  "syncLockfile": "boolean, default true",
+  "maxDepth": "number, optional",
+  "ignorePatterns": ["string, optional"],
+  "refreshCache": "boolean, optional"
 }
 ```
 
@@ -61,6 +71,7 @@ Input:
 ```json
 {
   "projectPath": "string",
+  "discoveredManifests": "number",
   "manifests": [
     {
       "path": "string",
