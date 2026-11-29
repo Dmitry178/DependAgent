@@ -65,13 +65,31 @@ Status: Completed
 
 ## v0.1.6 Mutation and lockfiles
 
+Status: Completed
+
+- [x] Format preserving mutation workflows
+- [x] Workspace aware lockfile synchronization
+- [x] Isolated project lockfile runners
+
+## v0.1.7 Manifest discovery cache and fast scanner
+
 Status: Planned
 
-- [ ] Format preserving mutation workflows
-- [ ] Workspace aware lockfile synchronization
-- [ ] Isolated project lockfile runners
+- [ ] Store the manifest discovery cache in the operating system cache directory outside the target repository
+- [ ] Add cache schema versioning, atomic writes, and silent storage failure fallback
+- [ ] Add optional dependagent.json and .dependagent.json configuration
+- [ ] Validate configuration values and reject manifest path traversal
+- [ ] Add configuration errors and warnings for invalid or missing manifest paths
+- [ ] Cache discovered manifests and workspace topology
+- [ ] Invalidate cache using scan options, TTL, Git HEAD, Git manifest state, and file existence
+- [ ] Add the CLI no cache flag and MCP refreshCache parameter
+- [ ] Implement the Git fast path with git ls files and a two second timeout
+- [ ] Apply custom ignore patterns after Git discovery
+- [ ] Add filesystem fallback with directory pruning
+- [ ] Reuse workspace topology when workspace root mtimes are unchanged
+- [ ] Add scanner performance tests for the synthetic CI workload
 
-## v0.1.7 Interfaces and tests
+## v0.1.8 Interfaces and tests
 
 Status: In progress
 
@@ -79,7 +97,7 @@ Status: In progress
 - [ ] Complete MCP integration
 - [ ] Full integration and cache test coverage
 
-## v0.2.0 Smart upgrades and verification
+## v0.2.x Smart upgrades and verification
 
 Status: Planned
 
@@ -89,7 +107,7 @@ Status: Planned
 - [ ] Sequential major updates with test command
 - [ ] Automatic restore and rollback
 
-## v0.3.0 Containers and CI and CD
+## v0.3.x Containers and CI and CD
 
 Status: Planned
 
