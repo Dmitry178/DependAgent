@@ -83,3 +83,15 @@ All notable changes to DependAgent are documented in this file.
 - Added current and older version filtering.
 - Preserved complete version constraints including suffix ranges.
 - Added planning tests for minor, major, pinned, current, and older dependencies.
+
+## v0.1.6 Mutation and lockfiles
+
+- Added a dedicated lockfile scope resolver.
+- Added npm workspace detection and root synchronization.
+- Added pnpm workspace detection and lockfile only synchronization.
+- Added yarn lockfile detection and synchronization.
+- Added Cargo workspace root synchronization.
+- Added isolated Poetry, uv, and Go lockfile runners.
+- Added warnings for missing lockfile tools and non zero exits.
+- Preserved dry run behavior without manifest or lockfile writes.
+- Added lockfile scope and unavailable runner tests.
