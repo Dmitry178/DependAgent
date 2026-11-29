@@ -16,6 +16,11 @@ export interface UpdateRecord extends DependencyRecord {
 	kind: UpdateKind;
 }
 
+export interface PlannedChange {
+	update: UpdateRecord;
+	nextRange: string;
+}
+
 export interface ManifestReport {
 	path: string;
 	ecosystem: Ecosystem;
