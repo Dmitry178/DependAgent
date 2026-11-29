@@ -1,12 +1,15 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { adapters } from "./adapters.js";
-import { discoverManifests } from "./discovery.js";
 import {
 	type LockfileScope,
 	resolveLockfileScope,
 	runLockfile,
 } from "./lockfiles.js";
+import {
+	discoverCachedManifests,
+	type ManifestDiscoveryOptions,
+} from "./manifest-cache.js";
 import { planManifestUpdates } from "./planning.js";
 import { RegistryService } from "./registries.js";
 import type {
@@ -24,6 +27,7 @@ export interface OperationOptions {
 	allowMajor?: boolean;
 	dryRun?: boolean;
 	syncLockfile?: boolean;
+	noCache?: boolean;
 }
 
 function selected(
@@ -44,7 +48,12 @@ function selected(
 }
 
 export class DependAgent {
-	constructor(private readonly registry = new RegistryService()) {}
+	constructor(
+		private readonly registry: Pick<
+			RegistryService,
+			"getLatest"
+		> = new RegistryService(),
+	) {}
 
 	async check(options: OperationOptions = {}): Promise<OperationResult> {
 		return this.run(
@@ -65,13 +74,18 @@ export class DependAgent {
 		mutate: boolean,
 	): Promise<OperationResult> {
 		const projectPath = path.resolve(options.projectPath ?? process.cwd());
-		const files = await discoverManifests(projectPath, {
-			maxDepth: options.maxDepth ?? 5,
+		const discoveryOptions: ManifestDiscoveryOptions = {
+			projectPath,
+			maxDepth: options.maxDepth,
 			ignorePatterns: options.ignorePatterns ?? [],
-		});
+			manifestPaths: options.manifestPaths,
+			noCache: options.noCache,
+		};
+		const discovery = await discoverCachedManifests(discoveryOptions);
+		const files = discovery.manifestPaths;
 		const manifests: ManifestReport[] = [];
 		const changes: string[] = [];
-		const warnings: string[] = [];
+		const warnings: string[] = [...discovery.warnings];
 		const syncedScopes = new Set<string>();
 		for (const filePath of files) {
 			if (!selected(filePath, projectPath, options)) continue;
