@@ -57,11 +57,11 @@ Status: Completed
 
 ## v0.1.5 Classification and planning
 
-Status: Planned
+Status: Completed
 
-- [ ] Complete SemVer classification
-- [ ] Complete pinned and range handling
-- [ ] Manifest scoped update planning
+- [x] Complete SemVer classification
+- [x] Complete pinned and range handling
+- [x] Manifest scoped update planning
 
 ## v0.1.6 Mutation and lockfiles
 
