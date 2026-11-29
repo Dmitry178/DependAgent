@@ -1,35 +1,35 @@
 {
-  "name": "dependagent",
-  "version": "0.1.6",
-  "description": "A local dependency update CLI and MCP server for polyglot repositories.",
-  "type": "module",
-  "bin": {
-    "dependagent": "dist/index.js"
-  },
-  "files": [
-    "dist"
-  ],
-  "engines": {
-    "node": ">=22"
-  },
-  "scripts": {
-    "build": "tsc",
-    "lint": "biome check src test",
-    "start": "node dist/index.js",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "commander": "^15.1.0",
-    "semver": "^7.8.6",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
-    "@types/node": "^26.6.11",
-    "@types/semver": "^7.8.0",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
-  }
+	"name": "dependagent",
+	"version": "0.1.7",
+	"description": "A local dependency update CLI and MCP server for polyglot repositories.",
+	"type": "module",
+	"bin": {
+		"dependagent": "dist/index.js"
+	},
+	"files": [
+		"dist"
+	],
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"build": "tsc",
+		"lint": "biome check src test",
+		"start": "node dist/index.js",
+		"test": "vitest run",
+		"typecheck": "tsc --noEmit && tsc -p test/tsconfig.json --noEmit"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "^1.32.2",
+		"commander": "^15.1.0",
+		"semver": "^7.8.6",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.9",
+		"@types/node": "^26.6.11",
+		"@types/semver": "^7.8.0",
+		"typescript": "^7.0.2",
+		"vitest": "^5.1.2"
+	}
 }
