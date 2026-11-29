@@ -3,6 +3,32 @@ import { DependAgent } from "./engine.js";
 import type { OperationResult } from "./types.js";
 import { PACKAGE_VERSION } from "./version.js";
 
+export function exitCodeForResult(
+	command: "check" | "update",
+	result: OperationResult,
+): number {
+	if (result.discoveredManifests === 0) return 2;
+	if (
+		command === "check" &&
+		result.manifests.some(
+			(manifest) =>
+				manifest.minor.length > 0 ||
+				manifest.major.length > 0 ||
+				manifest.pinned.length > 0,
+		)
+	)
+		return 3;
+	return 0;
+}
+
+function parseDepth(value: string | undefined): number | undefined {
+	if (value === undefined) return undefined;
+	const depth = Number(value);
+	if (!Number.isInteger(depth) || depth < 0)
+		throw new Error(`Invalid discovery depth: ${value}`);
+	return depth;
+}
+
 function print(result: OperationResult, json: boolean): void {
 	if (json) {
 		console.log(JSON.stringify(result, null, 2));
@@ -62,11 +88,12 @@ export async function runCli(argv: string[]): Promise<void> {
 			) => {
 				const result = await new DependAgent().check({
 					projectPath,
-					maxDepth: options.depth ? Number(options.depth) : undefined,
+					maxDepth: parseDepth(options.depth),
 					ignorePatterns: options.ignore,
 					noCache: options.cache === false,
 				});
 				print(result, Boolean(options.json));
+				process.exitCode = exitCodeForResult("check", result);
 			},
 		);
 	program
@@ -104,7 +131,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					projectPath: options.path,
 					packages,
 					manifestPaths,
-					maxDepth: options.depth ? Number(options.depth) : undefined,
+					maxDepth: parseDepth(options.depth),
 					ignorePatterns: options.ignore,
 					allowMajor: Boolean(options.major),
 					dryRun: Boolean(options.dryRun),
@@ -112,6 +139,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					noCache: options.cache === false,
 				});
 				print(result, false);
+				process.exitCode = exitCodeForResult("update", result);
 			},
 		);
 	program.command("mcp").action(async () => {
