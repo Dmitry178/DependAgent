@@ -1,5 +1,5 @@
 import semver from "semver";
-import type { ConstraintKind, UpdateKind } from "./types.js";
+import type { ConstraintKind, Ecosystem, UpdateKind } from "./types.js";
 
 export function extractVersion(value: string): string | null {
 	const match = value.match(/(\d+)\.(\d+)\.(\d+(?:[-+][0-9A-Za-z.-]+)?)/);
@@ -10,7 +10,7 @@ export function extractVersion(value: string): string | null {
 
 export function constraintKind(
 	value: string,
-	ecosystem: string,
+	_ecosystem: Ecosystem,
 ): ConstraintKind {
 	const trimmed = value.trim();
 	if (/^(?:\^|~|>=|>|<=|<|==|=|v|\*|\^)/.test(trimmed)) {
@@ -19,7 +19,6 @@ export function constraintKind(
 			? "pinned"
 			: "range";
 	}
-	if (ecosystem === "go" && trimmed.startsWith("v")) return "range";
 	return extractVersion(trimmed) === trimmed ? "pinned" : "range";
 }
 
@@ -44,6 +43,9 @@ export function classifyUpdate(
 
 export function preservePrefix(current: string, latest: string): string {
 	const version = extractVersion(latest) ?? latest;
-	const match = current.match(/^\s*([~^<>=!v]*)/);
-	return `${match?.[1] ?? ""}${version}`;
+	const match = current.match(/\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/);
+	if (!match || match.index === undefined) return version;
+	return `${current.slice(0, match.index)}${version}${current.slice(
+		match.index + match[0].length,
+	)}`;
 }
