@@ -68,9 +68,18 @@ All notable changes to DependAgent are documented in this file.
 - Added PyPI JSON API latest version lookup.
 - Added Go proxy latest version lookup.
 - Added crates.io latest version lookup.
-- Added abortable HTTP request timeouts.
+- Added HTTP request timeouts.
 - Added normalized cache keys by ecosystem and package name.
 - Added concurrent lookup deduplication through shared in flight promises.
 - Added explicit HTTP rate limit and network error handling.
 - Added injectable registry fetchers for deterministic tests.
 - Added registry tests for all supported ecosystems, endpoint paths, cache reuse, and rate limit errors.
+
+## v0.1.5 Classification and planning
+
+- Added explicit manifest scoped update planning.
+- Added separate minor, major, and pinned update groups.
+- Added same major minor classification and cross major classification.
+- Added current and older version filtering.
+- Preserved complete version constraints including suffix ranges.
+- Added planning tests for minor, major, pinned, current, and older dependencies.
