@@ -73,21 +73,21 @@ Status: Completed
 
 ## v0.1.7 Manifest discovery cache and fast scanner
 
-Status: Planned
+Status: Completed
 
-- [ ] Store the manifest discovery cache in the operating system cache directory outside the target repository
-- [ ] Add cache schema versioning, atomic writes, and silent storage failure fallback
-- [ ] Add optional dependagent.json and .dependagent.json configuration
-- [ ] Validate configuration values and reject manifest path traversal
-- [ ] Add configuration errors and warnings for invalid or missing manifest paths
-- [ ] Cache discovered manifests and workspace topology
-- [ ] Invalidate cache using scan options, TTL, Git HEAD, Git manifest state, and file existence
-- [ ] Add the CLI no cache flag and MCP refreshCache parameter
-- [ ] Implement the Git fast path with git ls files and a two second timeout
-- [ ] Apply custom ignore patterns after Git discovery
-- [ ] Add filesystem fallback with directory pruning
-- [ ] Reuse workspace topology when workspace root mtimes are unchanged
-- [ ] Add scanner performance tests for the synthetic CI workload
+- [x] Store the manifest discovery cache in the operating system cache directory outside the target repository
+- [x] Add cache schema versioning, atomic writes, and silent storage failure fallback
+- [x] Add optional dependagent.json and .dependagent.json configuration
+- [x] Validate configuration values and reject manifest path traversal
+- [x] Add configuration errors and warnings for invalid or missing manifest paths
+- [x] Cache discovered manifests and workspace topology
+- [x] Invalidate cache using scan options, TTL, Git HEAD, Git manifest state, and file existence
+- [x] Add the CLI no cache flag and MCP refreshCache parameter
+- [x] Implement the Git fast path with git ls files and a two second timeout
+- [x] Apply custom ignore patterns after Git discovery
+- [x] Add filesystem scanning fallback with directory pruning
+- [x] Reuse cached workspace topology when workspace root mtimes are unchanged
+- [x] Add manifest cache and configuration tests
 
 ## v0.1.8 Interfaces and tests
 
