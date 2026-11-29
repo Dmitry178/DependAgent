@@ -91,11 +91,12 @@ Status: Completed
 
 ## v0.1.8 Interfaces and tests
 
-Status: In progress
+Status: Completed
 
-- [ ] Complete CLI rendering and exit codes
-- [ ] Complete MCP integration
-- [ ] Full integration and cache test coverage
+- [x] Complete CLI rendering and exit codes
+- [x] Complete MCP integration
+- [x] Full integration and cache test coverage
+- [x] Add GitHub Actions CI and npm release workflows
 
 ## v0.2.x Smart upgrades and verification
 
