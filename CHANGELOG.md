@@ -95,3 +95,15 @@ All notable changes to DependAgent are documented in this file.
 - Added warnings for missing lockfile tools and non zero exits.
 - Preserved dry run behavior without manifest or lockfile writes.
 - Added lockfile scope and unavailable runner tests.
+
+## v0.1.7 Manifest discovery cache and fast scanner
+
+- Added an operating system manifest discovery cache outside project repositories.
+- Added atomic cache writes with silent fallback when cache storage is unavailable.
+- Added dependagent.json and .dependagent.json configuration support.
+- Added configuration validation, path traversal protection, and missing manifest warnings.
+- Added workspace topology caching with workspace root modification time checks.
+- Added cache invalidation for scan options, TTL, Git state, and manifest existence.
+- Added Git manifest discovery with a two-second timeout and filesystem fallback.
+- Added CLI --no-cache and MCP refreshCache controls.
+- Added manifest cache and configuration tests.
