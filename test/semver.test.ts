@@ -15,6 +15,7 @@ describe("version rules", () => {
 	it("preserves prefixes", () => {
 		expect(preservePrefix("^1.2.0", "1.4.5")).toBe("^1.4.5");
 		expect(preservePrefix("v1.2.0", "1.3.0")).toBe("v1.3.0");
+		expect(preservePrefix(">=1.2.0,<2.0.0", "1.4.5")).toBe(">=1.4.5,<2.0.0");
 	});
 	it("detects pinned constraints", () => {
 		expect(constraintKind("1.2.3", "npm")).toBe("pinned");
