@@ -9,6 +9,7 @@ const input = {
 	manifestPaths: z.array(z.string()).optional(),
 	packages: z.array(z.string()).optional(),
 	syncLockfile: z.boolean().optional(),
+	refreshCache: z.boolean().optional(),
 };
 
 export async function startMcpServer(): Promise<void> {
@@ -23,12 +24,21 @@ export async function startMcpServer(): Promise<void> {
 			projectPath: z.string().optional(),
 			maxDepth: z.number().optional(),
 			ignorePatterns: z.array(z.string()).optional(),
+			manifestPaths: z.array(z.string()).optional(),
+			refreshCache: z.boolean().optional(),
 		},
 		async (args) => ({
 			content: [
 				{
 					type: "text",
-					text: JSON.stringify(await new DependAgent().check(args), null, 2),
+					text: JSON.stringify(
+						await new DependAgent().check({
+							...args,
+							noCache: args.refreshCache,
+						}),
+						null,
+						2,
+					),
 				},
 			],
 		}),
@@ -42,7 +52,11 @@ export async function startMcpServer(): Promise<void> {
 				{
 					type: "text",
 					text: JSON.stringify(
-						await new DependAgent().update({ ...args, allowMajor: false }),
+						await new DependAgent().update({
+							...args,
+							allowMajor: false,
+							noCache: args.refreshCache,
+						}),
 						null,
 						2,
 					),
@@ -59,7 +73,11 @@ export async function startMcpServer(): Promise<void> {
 				{
 					type: "text",
 					text: JSON.stringify(
-						await new DependAgent().update({ ...args, allowMajor: true }),
+						await new DependAgent().update({
+							...args,
+							allowMajor: true,
+							noCache: args.refreshCache,
+						}),
 						null,
 						2,
 					),
