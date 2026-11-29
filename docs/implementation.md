@@ -67,7 +67,7 @@ Status: Completed
 
 ### Phase 1.7: Manifest discovery cache and fast scanner
 
-Status: Planned
+Status: Completed
 
 - Implement the global operating system cache outside the target repository.
 - Derive cache file names from the normalized project root using a truncated SHA 256 hash.
