@@ -4,7 +4,7 @@ DependAgent is a local CLI utility and MCP server for checking and safely updati
 
 ## Status
 
-The project is currently in the documentation and architecture phase. The MVP will support:
+The project provides a local dependency check and update CLI and MCP server for:
 
 - JavaScript and TypeScript through `package.json` and the npm registry
 - Python through `pyproject.toml` and the PyPI JSON API
@@ -34,6 +34,7 @@ DependAgent recursively discovers supported manifests, groups results by relativ
 
 ```bash
 npx dependagent check . --depth 5 --ignore "examples/**"
+npx dependagent check . --no-cache
 npx dependagent update --path services/api --no-sync
 npx dependagent update --manifest apps/web/package.json --dry-run
 ```
