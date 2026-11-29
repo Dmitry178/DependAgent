@@ -3,13 +3,12 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { adapters } from "./adapters.js";
 import { discoverManifests } from "./discovery.js";
+import { planManifestUpdates } from "./planning.js";
 import { RegistryService } from "./registries.js";
-import { classifyUpdate, preservePrefix } from "./semver.js";
 import type {
 	DependencyRecord,
 	ManifestReport,
 	OperationResult,
-	UpdateRecord,
 } from "./types.js";
 
 export interface OperationOptions {
@@ -107,41 +106,30 @@ export class DependAgent {
 					}
 				}),
 			);
-			const report: ManifestReport = {
-				path: path.relative(projectPath, filePath).split(path.sep).join("/"),
-				ecosystem: adapter.ecosystem,
-				minor: [],
-				major: [],
-				pinned: [],
-			};
+			const reportPath = path
+				.relative(projectPath, filePath)
+				.split(path.sep)
+				.join("/");
+			const plan = planManifestUpdates(
+				reportPath,
+				adapter.ecosystem,
+				latest.filter(
+					(item): item is NonNullable<typeof item> => item !== null,
+				),
+			);
+			const report = plan.report;
 			let updatedSource = source;
-			for (const item of latest) {
-				if (!item) continue;
-				const kind = classifyUpdate(
-					item.dependency.currentVersion,
-					item.latestVersion,
-				);
-				if (!kind) continue;
-				const update: UpdateRecord = {
-					...item.dependency,
-					latestVersion: item.latestVersion,
-					kind,
-				};
-				if (item.dependency.constraintKind === "pinned") {
-					report.pinned.push(update);
-					continue;
-				}
-				if (kind === "major") report.major.push(update);
-				else report.minor.push(update);
-				const shouldUpdate = mutate && (options.allowMajor || kind === "minor");
+			for (const change of plan.changes) {
+				const shouldUpdate =
+					mutate && (options.allowMajor || change.update.kind === "minor");
 				if (shouldUpdate) {
-					const next = preservePrefix(
-						item.dependency.currentRange,
-						item.latestVersion,
+					updatedSource = adapter.replace(
+						updatedSource,
+						change.update,
+						change.nextRange,
 					);
-					updatedSource = adapter.replace(updatedSource, item.dependency, next);
 					changes.push(
-						`${report.path}: ${item.dependency.packageName} ${item.dependency.currentRange} -> ${next}`,
+						`${report.path}: ${change.update.packageName} ${change.update.currentRange} -> ${change.nextRange}`,
 					);
 				}
 			}
