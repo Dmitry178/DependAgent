@@ -1,0 +1,700 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { adapters } from "./adapters.js";
+import {
+	discoverManifests,
+	ignoredDirectories,
+	matchesIgnorePattern,
+} from "./discovery.js";
+import type { Ecosystem } from "./types.js";
+
+const CACHE_SCHEMA_VERSION = 1 as const;
+const CACHE_TTL_MS = 600_000;
+const MANIFEST_NAMES = new Set([
+	"package.json",
+	"pyproject.toml",
+	"go.mod",
+	"Cargo.toml",
+]);
+const CONFIG_NAMES = ["dependagent.json", ".dependagent.json"] as const;
+
+export type ManifestCacheErrorCode = "CONFIG_INVALID" | "CONFIG_PATH_TRAVERSAL";
+
+export class ManifestConfigurationError extends Error {
+	readonly code: ManifestCacheErrorCode;
+
+	constructor(code: ManifestCacheErrorCode, message: string) {
+		super(`${code}: ${message}`);
+		this.name = "ManifestConfigurationError";
+		this.code = code;
+	}
+}
+
+interface RepositoryConfig {
+	manifests?: string[];
+	ignore?: string[];
+	maxDepth?: number;
+}
+
+export interface ManifestDiscoveryOptions {
+	projectPath: string;
+	maxDepth?: number;
+	ignorePatterns: string[];
+	manifestPaths?: string[];
+	noCache?: boolean;
+}
+
+export interface CachedManifestInfo {
+	relativePath: string;
+	ecosystem: Ecosystem;
+}
+
+export interface CachedWorkspaceInfo {
+	rootPath: string;
+	memberPaths: string[];
+}
+
+export interface ManifestCacheEntry {
+	schemaVersion: typeof CACHE_SCHEMA_VERSION;
+	projectRoot: string;
+	createdAt: number;
+	scanOptionsHash: string;
+	gitHead: string | null;
+	gitDirtyHash: string | null;
+	manifests: CachedManifestInfo[];
+	workspaces: CachedWorkspaceInfo[];
+	workspaceRootsMtime: Record<string, number>;
+}
+
+export interface ManifestDiscoveryResult {
+	manifestPaths: string[];
+	manifests: CachedManifestInfo[];
+	workspaces: CachedWorkspaceInfo[];
+	warnings: string[];
+}
+
+interface GitState {
+	head: string | null;
+	dirtyHash: string | null;
+	files: string[] | null;
+}
+
+function hash(value: string): string {
+	return createHash("sha256").update(value).digest("hex");
+}
+
+function stableJson(value: unknown): string {
+	return JSON.stringify(value);
+}
+
+function normalizeRelative(value: string): string {
+	return value.split(path.sep).join("/");
+}
+
+function ecosystemForManifest(filePath: string): Ecosystem | null {
+	const adapter = adapters.find((item) => item.canHandle(filePath));
+	return adapter?.ecosystem ?? null;
+}
+
+function cacheDirectory(): string {
+	const override = process.env.DEPENDAGENT_CACHE_DIR;
+	if (override) return override;
+	if (process.platform === "win32")
+		return path.join(
+			process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"),
+			"dependagent",
+			"Cache",
+		);
+	if (process.platform === "darwin")
+		return path.join(os.homedir(), "Library", "Caches", "dependagent");
+	return path.join(
+		process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), ".cache"),
+		"dependagent",
+	);
+}
+
+async function exists(filePath: string): Promise<boolean> {
+	try {
+		await fs.access(filePath);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function readConfig(
+	projectRoot: string,
+	overrides: ManifestDiscoveryOptions,
+): Promise<{
+	config: RepositoryConfig;
+	configPath: string | null;
+	configContent: string;
+	warnings: string[];
+}> {
+	const primary = path.join(projectRoot, CONFIG_NAMES[0]);
+	const secondary = path.join(projectRoot, CONFIG_NAMES[1]);
+	const configPath = (await exists(primary))
+		? primary
+		: (await exists(secondary))
+			? secondary
+			: null;
+	if (!configPath)
+		return { config: {}, configPath: null, configContent: "", warnings: [] };
+
+	let content: string;
+	try {
+		content = await fs.readFile(configPath, "utf8");
+	} catch (error) {
+		throw new ManifestConfigurationError(
+			"CONFIG_INVALID",
+			`could not read ${path.basename(configPath)}: ${String(error)}`,
+		);
+	}
+	let value: unknown;
+	try {
+		value = JSON.parse(content);
+	} catch (error) {
+		throw new ManifestConfigurationError(
+			"CONFIG_INVALID",
+			`invalid JSON in ${path.basename(configPath)}: ${String(error)}`,
+		);
+	}
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		throw new ManifestConfigurationError(
+			"CONFIG_INVALID",
+			`${path.basename(configPath)} must contain a JSON object`,
+		);
+	}
+	const record = value as Record<string, unknown>;
+	const allowed = new Set(["manifests", "ignore", "maxDepth"]);
+	if (Object.keys(record).some((key) => !allowed.has(key))) {
+		throw new ManifestConfigurationError(
+			"CONFIG_INVALID",
+			`${path.basename(configPath)} contains an unknown field`,
+		);
+	}
+	const config: RepositoryConfig = {};
+	if ("manifests" in record) {
+		if (
+			!Array.isArray(record.manifests) ||
+			record.manifests.some(
+				(item) => typeof item !== "string" || item.trim().length === 0,
+			)
+		)
+			throw new ManifestConfigurationError(
+				"CONFIG_INVALID",
+				"manifests must be an array of non-empty strings",
+			);
+		config.manifests = record.manifests;
+	}
+	if ("ignore" in record) {
+		if (
+			!Array.isArray(record.ignore) ||
+			record.ignore.some(
+				(item) => typeof item !== "string" || item.trim().length === 0,
+			)
+		)
+			throw new ManifestConfigurationError(
+				"CONFIG_INVALID",
+				"ignore must be an array of non-empty strings",
+			);
+		config.ignore = record.ignore;
+	}
+	if ("maxDepth" in record) {
+		if (
+			typeof record.maxDepth !== "number" ||
+			!Number.isFinite(record.maxDepth) ||
+			!Number.isInteger(record.maxDepth) ||
+			record.maxDepth < 0
+		)
+			throw new ManifestConfigurationError(
+				"CONFIG_INVALID",
+				"maxDepth must be a finite non-negative integer",
+			);
+		config.maxDepth = record.maxDepth;
+	}
+	const warnings: string[] = [];
+	const configuredPaths = overrides.manifestPaths ?? config.manifests;
+	if (configuredPaths) {
+		for (const relativePath of configuredPaths) {
+			if (path.isAbsolute(relativePath)) {
+				throw new ManifestConfigurationError(
+					"CONFIG_PATH_TRAVERSAL",
+					`manifest path must be relative: ${relativePath}`,
+				);
+			}
+			const resolved = path.resolve(projectRoot, relativePath);
+			const relative = path.relative(projectRoot, resolved);
+			if (relative.startsWith("..") || path.isAbsolute(relative)) {
+				throw new ManifestConfigurationError(
+					"CONFIG_PATH_TRAVERSAL",
+					`manifest path is outside the project root: ${relativePath}`,
+				);
+			}
+			if (!MANIFEST_NAMES.has(path.basename(resolved))) {
+				throw new ManifestConfigurationError(
+					"CONFIG_INVALID",
+					`unsupported manifest name: ${relativePath}`,
+				);
+			}
+			if (!(await exists(resolved))) {
+				warnings.push(
+					`Warning: CONFIG_MANIFEST_NOT_FOUND: ${normalizeRelative(relative)}`,
+				);
+			}
+		}
+	}
+	return { config, configPath, configContent: content, warnings };
+}
+
+function parseGitPath(line: string): { status: string; file: string } | null {
+	if (line.length < 4) return null;
+	const status = line.slice(0, 2);
+	const value = line.slice(3);
+	const file =
+		status.includes("R") && value.includes(" -> ")
+			? value.slice(value.lastIndexOf(" -> ") + 4)
+			: value;
+	return { status, file: normalizeRelative(file) };
+}
+
+async function runGit(
+	root: string,
+	args: string[],
+	timeoutMs: number,
+): Promise<string | null> {
+	return new Promise((resolve) => {
+		const child = spawn("git", ["-C", root, ...args], {
+			stdio: ["ignore", "pipe", "ignore"],
+		});
+		let output = "";
+		let settled = false;
+		const finish = (value: string | null): void => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(value);
+		};
+		child.stdout?.on("data", (chunk: Buffer) => {
+			output += chunk.toString();
+		});
+		child.on("error", () => finish(null));
+		child.on("close", (code) => finish(code === 0 ? output : null));
+		const timer = setTimeout(() => {
+			child.kill("SIGTERM");
+			finish(null);
+		}, timeoutMs);
+	});
+}
+
+async function gitState(root: string): Promise<GitState> {
+	const headOutput = await runGit(root, ["rev-parse", "HEAD"], 2000);
+	const statusOutput = await runGit(
+		root,
+		["status", "--porcelain=v1", "--untracked-files=all", "--ignored"],
+		2000,
+	);
+	if (headOutput === null || statusOutput === null)
+		return { head: null, dirtyHash: null, files: null };
+	const records = statusOutput
+		.split(/\r?\n/)
+		.map(parseGitPath)
+		.filter((item): item is { status: string; file: string } => item !== null);
+	const relevant = records.filter(({ status, file }) => {
+		const name = path.basename(file);
+		if (
+			name === "dependagent.json" ||
+			name === ".dependagent.json" ||
+			name === ".gitignore"
+		)
+			return true;
+		if (!MANIFEST_NAMES.has(name)) return false;
+		return /[?DAR!]/.test(status);
+	});
+	const dirtyHash = hash(
+		relevant
+			.sort((left, right) =>
+				`${left.status}:${left.file}`.localeCompare(
+					`${right.status}:${right.file}`,
+				),
+			)
+			.map((item) => `${item.status}:${item.file}`)
+			.join("\n"),
+	);
+	return {
+		head: headOutput.trim() || null,
+		dirtyHash,
+		files: null,
+	};
+}
+
+async function gitManifestFiles(
+	root: string,
+	maxDepth: number,
+): Promise<string[] | null> {
+	const output = await runGit(
+		root,
+		["ls-files", "--cached", "--others", "--exclude-standard"],
+		2000,
+	);
+	if (output === null) return null;
+	return output
+		.split(/\r?\n/)
+		.filter(Boolean)
+		.map(normalizeRelative)
+		.filter((file) => {
+			const name = path.basename(file);
+			const depth = file.split("/").length - 1;
+			return MANIFEST_NAMES.has(name) && depth <= maxDepth;
+		});
+}
+
+function effectiveIgnorePatterns(
+	config: RepositoryConfig,
+	options: ManifestDiscoveryOptions,
+): string[] {
+	return Array.from(
+		new Set([...(config.ignore ?? []), ...options.ignorePatterns]),
+	).sort();
+}
+
+function workspaceMatches(pattern: string, relativePath: string): boolean {
+	return (
+		matchesIgnorePattern(relativePath, pattern) ||
+		matchesIgnorePattern(relativePath, pattern.replace(/\/\*\*$/, ""))
+	);
+}
+
+async function resolveWorkspaces(
+	root: string,
+	manifests: CachedManifestInfo[],
+): Promise<CachedWorkspaceInfo[]> {
+	const result: CachedWorkspaceInfo[] = [];
+	for (const manifest of manifests) {
+		if (manifest.ecosystem !== "npm" && manifest.ecosystem !== "crates")
+			continue;
+		const absolute = path.join(root, manifest.relativePath);
+		let source: string;
+		try {
+			source = await fs.readFile(absolute, "utf8");
+		} catch {
+			continue;
+		}
+		const patterns: string[] = [];
+		if (manifest.ecosystem === "npm") {
+			try {
+				const json: unknown = JSON.parse(source);
+				if (json && typeof json === "object" && "workspaces" in json) {
+					const value = (json as { workspaces?: unknown }).workspaces;
+					if (Array.isArray(value))
+						patterns.push(
+							...value.filter(
+								(item): item is string => typeof item === "string",
+							),
+						);
+					else if (value && typeof value === "object" && "packages" in value) {
+						const packages = (value as { packages?: unknown }).packages;
+						if (Array.isArray(packages))
+							patterns.push(
+								...packages.filter(
+									(item): item is string => typeof item === "string",
+								),
+							);
+					}
+				}
+			} catch {
+				continue;
+			}
+			const directory = path.posix.dirname(manifest.relativePath);
+			const members = manifests
+				.filter((candidate) => candidate.relativePath !== manifest.relativePath)
+				.filter((candidate) =>
+					patterns.some((pattern) =>
+						workspaceMatches(
+							`${pattern.replace(/\/$/, "")}/package.json`,
+							candidate.relativePath.slice(
+								directory === "." ? 0 : directory.length + 1,
+							),
+						),
+					),
+				)
+				.map((candidate) => candidate.relativePath);
+			if (members.length)
+				result.push({
+					rootPath: manifest.relativePath,
+					memberPaths: members.sort(),
+				});
+		} else if (/^\s*\[workspace\]\s*$/m.test(source)) {
+			const members = [...source.matchAll(/^\s*members\s*=\s*\[([\s\S]*?)\]/m)]
+				.flatMap((match) =>
+					[...(match[1] ?? "").matchAll(/"([^"]+)"/g)].map(
+						(item) => item[1] ?? "",
+					),
+				)
+				.flatMap((pattern) =>
+					manifests
+						.filter(
+							(candidate) => candidate.relativePath !== manifest.relativePath,
+						)
+						.filter((candidate) =>
+							workspaceMatches(`${pattern}/Cargo.toml`, candidate.relativePath),
+						)
+						.map((candidate) => candidate.relativePath),
+				);
+			if (members.length)
+				result.push({
+					rootPath: manifest.relativePath,
+					memberPaths: [...new Set(members)].sort(),
+				});
+		}
+	}
+	const pnpm = path.join(root, "pnpm-workspace.yaml");
+	if (await exists(pnpm)) {
+		const content = await fs.readFile(pnpm, "utf8");
+		const patterns = [
+			...content.matchAll(/^\s*-\s*["']?([^"'#\s]+)["']?\s*$/gm),
+		].map((match) => match[1] ?? "");
+		const members = manifests
+			.filter((item) => item.relativePath !== "package.json")
+			.filter((item) =>
+				patterns.some((pattern) =>
+					workspaceMatches(`${pattern}/package.json`, item.relativePath),
+				),
+			)
+			.map((item) => item.relativePath);
+		if (members.length)
+			result.push({
+				rootPath: "package.json",
+				memberPaths: [...new Set(members)].sort(),
+			});
+	}
+	return result;
+}
+
+async function rootMtimes(
+	root: string,
+	workspaces: CachedWorkspaceInfo[],
+): Promise<Record<string, number>> {
+	const candidates = new Set<string>([
+		"package.json",
+		"Cargo.toml",
+		"pyproject.toml",
+	]);
+	for (const workspace of workspaces) candidates.add(workspace.rootPath);
+	const result: Record<string, number> = {};
+	await Promise.all(
+		[...candidates].map(async (relativePath) => {
+			try {
+				result[relativePath] = (
+					await fs.stat(path.join(root, relativePath))
+				).mtimeMs;
+			} catch {
+				// Missing potential roots do not prevent discovery.
+			}
+		}),
+	);
+	return result;
+}
+
+async function cachePath(projectRoot: string): Promise<string | null> {
+	try {
+		const realRoot = await fs.realpath(projectRoot);
+		return path.join(cacheDirectory(), `${hash(realRoot).slice(0, 32)}.json`);
+	} catch {
+		return null;
+	}
+}
+
+async function readCache(filePath: string): Promise<ManifestCacheEntry | null> {
+	try {
+		const value: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
+		if (
+			!value ||
+			typeof value !== "object" ||
+			(value as { schemaVersion?: unknown }).schemaVersion !==
+				CACHE_SCHEMA_VERSION
+		)
+			return null;
+		return value as ManifestCacheEntry;
+	} catch {
+		return null;
+	}
+}
+
+async function writeCache(
+	filePath: string,
+	entry: ManifestCacheEntry,
+): Promise<void> {
+	try {
+		await fs.mkdir(path.dirname(filePath), { recursive: true });
+		const temporary = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+		await fs.writeFile(
+			temporary,
+			`${JSON.stringify(entry, null, 2)}\n`,
+			"utf8",
+		);
+		await fs.rename(temporary, filePath);
+	} catch {
+		// Cache storage is best effort.
+	}
+}
+
+async function workspaceMtimesMatch(
+	root: string,
+	entry: ManifestCacheEntry,
+): Promise<boolean> {
+	const paths = Object.keys(entry.workspaceRootsMtime);
+	const values = await Promise.all(
+		paths.map(async (relativePath) => {
+			try {
+				return (await fs.stat(path.join(root, relativePath))).mtimeMs;
+			} catch {
+				return null;
+			}
+		}),
+	);
+	return values.every(
+		(value, index) => value === entry.workspaceRootsMtime[paths[index] ?? ""],
+	);
+}
+
+export async function discoverCachedManifests(
+	options: ManifestDiscoveryOptions,
+): Promise<ManifestDiscoveryResult> {
+	const projectRoot = path.resolve(options.projectPath);
+	const loaded = await readConfig(projectRoot, options);
+	const maxDepth = options.maxDepth ?? loaded.config.maxDepth ?? 5;
+	const ignorePatterns = effectiveIgnorePatterns(loaded.config, options);
+	const explicitPaths = options.manifestPaths ?? loaded.config.manifests;
+	const scanOptionsHash = hash(
+		stableJson({
+			maxDepth,
+			ignorePatterns,
+			configPath: loaded.configPath ? path.basename(loaded.configPath) : null,
+			configContent: loaded.configContent,
+			gitignore: await (async () => {
+				try {
+					const stat = await fs.stat(path.join(projectRoot, ".gitignore"));
+					return stat.mtimeMs;
+				} catch {
+					return null;
+				}
+			})(),
+			explicitPaths: explicitPaths ?? null,
+		}),
+	);
+	const cacheFile = await cachePath(projectRoot);
+	const git = explicitPaths
+		? { head: null, dirtyHash: null, files: null }
+		: await gitState(projectRoot);
+	const cached =
+		cacheFile && !options.noCache ? await readCache(cacheFile) : null;
+	const realProjectRoot = await fs
+		.realpath(projectRoot)
+		.catch(() => projectRoot);
+	const cacheBaseValid =
+		cached !== null &&
+		cached.projectRoot === realProjectRoot &&
+		Date.now() - cached.createdAt <= CACHE_TTL_MS &&
+		cached.scanOptionsHash === scanOptionsHash &&
+		cached.gitHead === git.head &&
+		cached.gitDirtyHash === git.dirtyHash &&
+		(
+			await Promise.all(
+				cached.manifests.map(async (manifest) =>
+					exists(path.join(projectRoot, manifest.relativePath)),
+				),
+			)
+		).every(Boolean);
+	if (cacheBaseValid && cached) {
+		if (await workspaceMtimesMatch(projectRoot, cached)) {
+			return {
+				manifestPaths: cached.manifests.map((manifest) =>
+					path.join(projectRoot, manifest.relativePath),
+				),
+				manifests: cached.manifests,
+				workspaces: cached.workspaces,
+				warnings: loaded.warnings,
+			};
+		}
+		const workspaces = await resolveWorkspaces(projectRoot, cached.manifests);
+		const refreshed: ManifestCacheEntry = {
+			...cached,
+			createdAt: Date.now(),
+			workspaces,
+			workspaceRootsMtime: await rootMtimes(projectRoot, workspaces),
+		};
+		if (cacheFile) await writeCache(cacheFile, refreshed);
+		return {
+			manifestPaths: cached.manifests.map((manifest) =>
+				path.join(projectRoot, manifest.relativePath),
+			),
+			manifests: cached.manifests,
+			workspaces,
+			warnings: loaded.warnings,
+		};
+	}
+
+	let relativePaths: string[];
+	if (explicitPaths) {
+		relativePaths = [];
+		for (const item of explicitPaths) {
+			const relative = normalizeRelative(
+				path.relative(projectRoot, path.resolve(projectRoot, item)),
+			);
+			if (await exists(path.join(projectRoot, relative)))
+				relativePaths.push(relative);
+		}
+	} else {
+		const gitFiles =
+			git.files ?? (await gitManifestFiles(projectRoot, maxDepth));
+		if (gitFiles) {
+			relativePaths = gitFiles.filter(
+				(file) =>
+					!file.split("/").some((segment) => ignoredDirectories.has(segment)) &&
+					!ignorePatterns.some((pattern) =>
+						matchesIgnorePattern(file, pattern),
+					),
+			);
+		} else {
+			const files = await discoverManifests(projectRoot, {
+				maxDepth,
+				ignorePatterns,
+			});
+			relativePaths = files.map((file) =>
+				normalizeRelative(path.relative(projectRoot, file)),
+			);
+		}
+	}
+	relativePaths = [...new Set(relativePaths)].sort();
+	const manifests = relativePaths.flatMap((relativePath) => {
+		const ecosystem = ecosystemForManifest(
+			path.join(projectRoot, relativePath),
+		);
+		return ecosystem ? [{ relativePath, ecosystem }] : [];
+	});
+	const workspaces = await resolveWorkspaces(projectRoot, manifests);
+	const entry: ManifestCacheEntry = {
+		schemaVersion: CACHE_SCHEMA_VERSION,
+		projectRoot: await fs.realpath(projectRoot).catch(() => projectRoot),
+		createdAt: Date.now(),
+		scanOptionsHash,
+		gitHead: git.head,
+		gitDirtyHash: git.dirtyHash,
+		manifests,
+		workspaces,
+		workspaceRootsMtime: await rootMtimes(projectRoot, workspaces),
+	};
+	if (cacheFile) await writeCache(cacheFile, entry);
+	return {
+		manifestPaths: manifests.map((manifest) =>
+			path.join(projectRoot, manifest.relativePath),
+		),
+		manifests,
+		workspaces,
+		warnings: loaded.warnings,
+	};
+}
