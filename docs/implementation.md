@@ -101,18 +101,41 @@ Status: Completed
 
 ## Phase 2: v0.2.x Smart upgrades and verification
 
-Status: Planned
+Status: In progress
 
 ### Phase 2.1: Smart Major Stepping
 
+Status: Completed
+
+- Require explicit `confirmMajor: true` before MCP major mutations.
+- Return a structured breaking-change warning before an unconfirmed major update.
+- Prevent file changes when major-update confirmation is missing.
+- Return a major update preview with current versions, latest versions, major gaps, and available strategies.
 - Add a major version history lookup for each supported registry.
 - Add an opt in one major step mode that updates a dependency from major X to the next available major instead of the newest major.
 - Preserve the original version constraint prefix during stepped major updates.
+- Treat Go `0.x` minor-line changes as major-risk updates for checking and mutation.
 - Add CLI configuration for one major step behavior.
 - Add MCP parameters and structured response fields for stepped major updates.
 - Report when an update is a direct major jump or a one major step.
 
-### Phase 2.2: Peer dependency compatibility analysis
+### Phase 2.2: Per-target update strategies
+
+Status: Planned
+
+- Define `current-major` selection for the latest version within the current major line.
+- Define per-target `next`, `latest`, and explicit `target-major` selection.
+- Support different update strategies for different manifests and packages in one monorepository operation.
+- Add MCP rule arrays with manifest-scoped and package-scoped strategy selection.
+- Add a preview that reports the selected strategy, target version, classification, and confirmation requirement for every package.
+- Add CLI support for repeatable manifest-scoped update rules.
+- Preserve major confirmation and version-prefix behavior for all strategies.
+
+Status: Planned
+
+### Phase 2.3: Peer dependency compatibility analysis
+
+Status: Planned
 
 - Read peer dependency metadata from registry responses where available.
 - Compare proposed updates with peer dependency requirements of other project dependencies.
@@ -120,7 +143,9 @@ Status: Planned
 - Include compatibility warnings in CLI and MCP results.
 - Prevent automatic mutation when a configured compatibility policy rejects the update.
 
-### Phase 2.3: AI assisted changelog and migration hints
+### Phase 2.4: AI assisted changelog and migration hints
+
+Status: Planned
 
 - Retrieve release and changelog metadata for major updates.
 - Extract GitHub repository, release, and changelog URLs from registry metadata.
@@ -129,7 +154,9 @@ Status: Planned
 - Keep external changelog retrieval timeout bound and best effort.
 - Return warnings when changelog or release information is unavailable.
 
-### Phase 2.4: Verify and rollback
+### Phase 2.5: Verify and rollback
+
+Status: Planned
 
 - Add the CLI option `--test-cmd <command>`.
 - Run major updates sequentially instead of applying all major updates at once.
