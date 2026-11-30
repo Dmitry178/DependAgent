@@ -9,15 +9,18 @@ import {
 import {
 	discoverCachedManifests,
 	type ManifestDiscoveryOptions,
+	readRepositoryConfig,
 } from "./manifest-cache.js";
 import { planManifestUpdates } from "./planning.js";
 import { RegistryService } from "./registries.js";
-import { majorVersionGap, selectMajorVersion } from "./semver.js";
+import { majorVersionGap, selectVersionForStrategy } from "./semver.js";
 import type {
 	DependencyRecord,
 	MajorStrategy,
 	ManifestReport,
 	OperationResult,
+	UpdateRule,
+	UpdateStrategy,
 } from "./types.js";
 
 export interface OperationOptions {
@@ -32,6 +35,9 @@ export interface OperationOptions {
 	noCache?: boolean;
 	majorStrategy?: MajorStrategy;
 	includeAll?: boolean;
+	strategy?: UpdateStrategy;
+	targetMajor?: number;
+	rules?: UpdateRule[];
 }
 
 export interface RegistryLookup {
@@ -73,7 +79,29 @@ function selected(
 	return true;
 }
 
-export class DependAgent {
+function ruleFor(
+	filePath: string,
+	root: string,
+	packageName: string,
+	rules: UpdateRule[] | undefined,
+): UpdateRule | undefined {
+	if (!rules?.length) return undefined;
+	const relative = path.relative(root, filePath).split(path.sep).join("/");
+	return [...rules]
+		.sort(
+			(left, right) =>
+				Number(Boolean(right.packages?.length)) -
+				Number(Boolean(left.packages?.length)),
+		)
+		.find(
+			(rule) =>
+				(rule.manifestPath === relative ||
+					path.resolve(root, rule.manifestPath) === filePath) &&
+				(!rule.packages?.length || rule.packages.includes(packageName)),
+		);
+}
+
+export class DepAgent {
 	constructor(
 		private readonly registry: RegistryLookup = new RegistryService(),
 	) {}
@@ -97,6 +125,8 @@ export class DependAgent {
 		mutate: boolean,
 	): Promise<OperationResult> {
 		const projectPath = path.resolve(options.projectPath ?? process.cwd());
+		const repositoryConfig = await readRepositoryConfig(projectPath);
+		const rules = options.rules ?? repositoryConfig.rules;
 		const discoveryOptions: ManifestDiscoveryOptions = {
 			projectPath,
 			maxDepth: options.maxDepth,
@@ -129,6 +159,8 @@ export class DependAgent {
 						options.packages?.includes(item.packageName),
 					)
 				: dependencies;
+			const manifestRule = (dependency: DependencyRecord) =>
+				ruleFor(filePath, projectPath, dependency.packageName, rules);
 			const latest = await Promise.all(
 				filtered.map(async (dependency) => {
 					try {
@@ -141,35 +173,48 @@ export class DependAgent {
 							latestVersion,
 							dependency.ecosystem,
 						);
+						const rule = manifestRule(dependency);
+						const strategy =
+							rule?.strategy ??
+							options.strategy ??
+							(options.majorStrategy as UpdateStrategy | undefined);
+						const targetMajor = rule?.targetMajor ?? options.targetMajor;
 						let selectedVersion = latestVersion;
 						let majorPath: "direct" | "stepped" | undefined;
-						if (mutate && options.allowMajor && gap !== null && gap > 1) {
+						if (
+							strategy &&
+							strategy !== "latest" &&
+							this.registry.getVersions
+						) {
+							const selection = selectVersionForStrategy(
+								dependency.currentVersion,
+								latestVersion,
+								await this.registry.getVersions(
+									dependency.ecosystem,
+									dependency.packageName,
+								),
+								strategy,
+								targetMajor,
+								dependency.ecosystem,
+							);
+							if (!selection)
+								throw new Error(
+									`No available version found for ${dependency.packageName} using strategy ${strategy}.`,
+								);
+							selectedVersion = selection.version;
+							majorPath = selection.path;
+						}
+						if (
+							mutate &&
+							options.allowMajor &&
+							gap !== null &&
+							gap > 1 &&
+							!strategy
+						) {
 							if (!options.majorStrategy)
 								throw new MajorStrategyRequiredError();
-							if (options.majorStrategy === "next") {
-								if (!this.registry.getVersions)
-									throw new Error(
-										"Major version history is unavailable for this registry.",
-									);
-								const selection = selectMajorVersion(
-									dependency.currentVersion,
-									latestVersion,
-									await this.registry.getVersions(
-										dependency.ecosystem,
-										dependency.packageName,
-									),
-									options.majorStrategy,
-									dependency.ecosystem,
-								);
-								if (!selection)
-									throw new Error(
-										`No available next major version found for ${dependency.packageName}.`,
-									);
-								selectedVersion = selection.version;
-								majorPath = selection.path;
-							} else {
-								majorPath = "direct";
-							}
+							majorPath =
+								options.majorStrategy === "next" ? "stepped" : "direct";
 						}
 						if (
 							mutate &&
@@ -183,6 +228,8 @@ export class DependAgent {
 							dependency,
 							latestVersion: selectedVersion,
 							majorPath,
+							strategy,
+							targetMajor,
 						};
 					} catch (error) {
 						if (error instanceof MajorStrategyRequiredError) throw error;
