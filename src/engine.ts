@@ -12,8 +12,10 @@ import {
 } from "./manifest-cache.js";
 import { planManifestUpdates } from "./planning.js";
 import { RegistryService } from "./registries.js";
+import { majorVersionGap, selectMajorVersion } from "./semver.js";
 import type {
 	DependencyRecord,
+	MajorStrategy,
 	ManifestReport,
 	OperationResult,
 } from "./types.js";
@@ -28,6 +30,30 @@ export interface OperationOptions {
 	dryRun?: boolean;
 	syncLockfile?: boolean;
 	noCache?: boolean;
+	majorStrategy?: MajorStrategy;
+	includeAll?: boolean;
+}
+
+export interface RegistryLookup {
+	getLatest(
+		ecosystem: DependencyRecord["ecosystem"],
+		packageName: string,
+	): Promise<string>;
+	getVersions?(
+		ecosystem: DependencyRecord["ecosystem"],
+		packageName: string,
+	): Promise<string[]>;
+}
+
+export class MajorStrategyRequiredError extends Error {
+	readonly code = "MAJOR_STRATEGY_REQUIRED";
+
+	constructor() {
+		super(
+			"Major update spans more than one major version. Choose majorStrategy 'next' or 'latest' before continuing.",
+		);
+		this.name = "MajorStrategyRequiredError";
+	}
 }
 
 function selected(
@@ -49,10 +75,7 @@ function selected(
 
 export class DependAgent {
 	constructor(
-		private readonly registry: Pick<
-			RegistryService,
-			"getLatest"
-		> = new RegistryService(),
+		private readonly registry: RegistryLookup = new RegistryService(),
 	) {}
 
 	async check(options: OperationOptions = {}): Promise<OperationResult> {
@@ -109,16 +132,62 @@ export class DependAgent {
 			const latest = await Promise.all(
 				filtered.map(async (dependency) => {
 					try {
+						const latestVersion = await this.registry.getLatest(
+							dependency.ecosystem,
+							dependency.packageName,
+						);
+						const gap = majorVersionGap(
+							dependency.currentVersion,
+							latestVersion,
+							dependency.ecosystem,
+						);
+						let selectedVersion = latestVersion;
+						let majorPath: "direct" | "stepped" | undefined;
+						if (mutate && options.allowMajor && gap !== null && gap > 1) {
+							if (!options.majorStrategy)
+								throw new MajorStrategyRequiredError();
+							if (options.majorStrategy === "next") {
+								if (!this.registry.getVersions)
+									throw new Error(
+										"Major version history is unavailable for this registry.",
+									);
+								const selection = selectMajorVersion(
+									dependency.currentVersion,
+									latestVersion,
+									await this.registry.getVersions(
+										dependency.ecosystem,
+										dependency.packageName,
+									),
+									options.majorStrategy,
+									dependency.ecosystem,
+								);
+								if (!selection)
+									throw new Error(
+										`No available next major version found for ${dependency.packageName}.`,
+									);
+								selectedVersion = selection.version;
+								majorPath = selection.path;
+							} else {
+								majorPath = "direct";
+							}
+						}
+						if (
+							mutate &&
+							options.allowMajor &&
+							gap !== null &&
+							gap > 0 &&
+							majorPath === undefined
+						)
+							majorPath = "direct";
 						return {
 							dependency,
-							latestVersion: await this.registry.getLatest(
-								dependency.ecosystem,
-								dependency.packageName,
-							),
+							latestVersion: selectedVersion,
+							majorPath,
 						};
 					} catch (error) {
+						if (error instanceof MajorStrategyRequiredError) throw error;
 						warnings.push(
-							`Could not check ${dependency.packageName}: ${String(error)}`,
+							`Could not check ${dependency.ecosystem} package "${dependency.packageName}": ${String(error)}`,
 						);
 						return null;
 					}
@@ -161,7 +230,12 @@ export class DependAgent {
 					}
 				}
 			}
-			if (report.minor.length || report.major.length || report.pinned.length)
+			if (
+				options.includeAll ||
+				report.minor.length ||
+				report.major.length ||
+				report.pinned.length
+			)
 				manifests.push(report);
 		}
 		return {
