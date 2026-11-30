@@ -1,6 +1,7 @@
-import { classifyUpdate, preservePrefix } from "./semver.js";
+import { classifyUpdate, majorVersionGap, preservePrefix } from "./semver.js";
 import type {
 	DependencyRecord,
+	MajorUpdatePath,
 	ManifestReport,
 	PlannedChange,
 	UpdateRecord,
@@ -9,6 +10,7 @@ import type {
 export interface LatestDependency {
 	dependency: DependencyRecord;
 	latestVersion: string;
+	majorPath?: MajorUpdatePath;
 }
 
 export interface ManifestUpdatePlan {
@@ -34,13 +36,27 @@ export function planManifestUpdates(
 		const kind = classifyUpdate(
 			item.dependency.currentVersion,
 			item.latestVersion,
+			ecosystem,
 		);
 		if (!kind) continue;
 		const update: UpdateRecord = {
 			...item.dependency,
 			latestVersion: item.latestVersion,
 			kind,
+			majorPath: item.majorPath,
 		};
+		const gap =
+			kind === "major"
+				? majorVersionGap(
+						item.dependency.currentVersion,
+						item.latestVersion,
+						ecosystem,
+					)
+				: null;
+		if (gap !== null) {
+			update.majorGap = gap;
+			if (gap > 1) update.availableStrategies = ["next", "latest"];
+		}
 		if (item.dependency.constraintKind === "pinned") {
 			report.pinned.push(update);
 			continue;
