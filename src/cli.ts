@@ -1,6 +1,18 @@
 import { Command } from "commander";
-import { DependAgent } from "./engine.js";
-import type { MajorStrategy, OperationResult, UpdateRecord } from "./types.js";
+import { DepAgent } from "./engine.js";
+import {
+	indexManifestPaths,
+	indexProject,
+	initializeProject,
+	readProjectIndex,
+} from "./project-index.js";
+import type {
+	MajorStrategy,
+	OperationResult,
+	UpdateRecord,
+	UpdateRule,
+	UpdateStrategy,
+} from "./types.js";
 import { PACKAGE_VERSION } from "./version.js";
 
 export function exitCodeForResult(
@@ -37,8 +49,77 @@ function parseMajorStrategy(
 	throw new Error(`Invalid major strategy: ${value}. Use 'next' or 'latest'.`);
 }
 
+function parseUpdateStrategy(
+	value: string | undefined,
+): UpdateStrategy | undefined {
+	if (value === undefined) return undefined;
+	if (
+		value === "current-major" ||
+		value === "next" ||
+		value === "latest" ||
+		value === "target-major"
+	)
+		return value;
+	throw new Error(
+		`Invalid update strategy: ${value}. Use current-major, next, latest, or target-major.`,
+	);
+}
+
+function parseTargetMajor(value: string | undefined): number | undefined {
+	if (value === undefined) return undefined;
+	const target = Number(value);
+	if (!Number.isInteger(target) || target < 0)
+		throw new Error(`Invalid target major: ${value}`);
+	return target;
+}
+
+function parseRule(value: string): UpdateRule {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(value);
+	} catch {
+		throw new Error(`Invalid update rule JSON: ${value}`);
+	}
+	if (!parsed || typeof parsed !== "object") {
+		throw new Error("Update rule must be a JSON object.");
+	}
+	const rule = parsed as Record<string, unknown>;
+	if (
+		typeof rule.manifestPath !== "string" ||
+		typeof rule.strategy !== "string" ||
+		!["current-major", "next", "latest", "target-major"].includes(rule.strategy)
+	)
+		throw new Error("Update rule requires manifestPath and a valid strategy.");
+	if (
+		rule.packages !== undefined &&
+		(!Array.isArray(rule.packages) ||
+			!rule.packages.every((item): item is string => typeof item === "string"))
+	)
+		throw new Error("Update rule packages must be an array of strings.");
+	if (
+		rule.targetMajor !== undefined &&
+		(typeof rule.targetMajor !== "number" ||
+			!Number.isInteger(rule.targetMajor) ||
+			rule.targetMajor < 0)
+	)
+		throw new Error("Update rule targetMajor must be a non-negative integer.");
+	return {
+		manifestPath: rule.manifestPath,
+		packages: rule.packages as string[] | undefined,
+		strategy: rule.strategy as UpdateStrategy,
+		targetMajor: rule.targetMajor as number | undefined,
+	};
+}
+
 function updateLine(item: UpdateRecord, suffix = ""): string {
 	return `  - ${item.packageName}: ${item.currentVersion} -> ${item.latestVersion}${suffix}`;
+}
+
+async function requireProjectIndex(projectPath: string): Promise<string[]> {
+	const index = await readProjectIndex(projectPath);
+	if (!index)
+		throw new Error("Project is not initialized. Run `depagent init` first.");
+	return indexManifestPaths(index);
 }
 
 function print(result: OperationResult, json: boolean): void {
@@ -62,7 +143,7 @@ function print(result: OperationResult, json: boolean): void {
 			console.log(
 				updateLine(
 					item,
-					` [major${item.majorPath ? `, ${item.majorPath}` : ""}]`,
+					` [major${item.strategy ? `, ${item.strategy}` : ""}${item.majorPath ? `, ${item.majorPath}` : ""}]`,
 				),
 			);
 		for (const item of manifest.pinned)
@@ -82,9 +163,35 @@ function print(result: OperationResult, json: boolean): void {
 }
 
 export async function runCli(argv: string[]): Promise<void> {
-	const program = new Command().name("dependagent").version(PACKAGE_VERSION);
+	const program = new Command().name("depagent").version(PACKAGE_VERSION);
 	program
-		.command("check", { isDefault: true })
+		.command("init")
+		.option("--path <dir>", "project directory")
+		.action(async (options: { path?: string }) => {
+			const result = await initializeProject(options.path ?? process.cwd());
+			console.log(
+				result.created
+					? "Initialized DepAgent project."
+					: "DepAgent project is already initialized.",
+			);
+			console.log(
+				`Indexed ${result.index.index.manifests.length} dependency manifests.`,
+			);
+		});
+	program
+		.command("index")
+		.option("--path <dir>", "project directory")
+		.action(async (options: { path?: string }) => {
+			const result = await indexProject(options.path ?? process.cwd());
+			console.log(
+				`Indexed ${result.index.manifests.length} dependency manifests.`,
+			);
+			if (result.added.length) console.log(`Added: ${result.added.join(", ")}`);
+			if (result.removed.length)
+				console.log(`Removed: ${result.removed.join(", ")}`);
+		});
+	program
+		.command("check")
 		.argument("[path]")
 		.option("--json")
 		.option("--all", "include manifests without available updates")
@@ -107,8 +214,10 @@ export async function runCli(argv: string[]): Promise<void> {
 					cache?: boolean;
 				},
 			) => {
-				const result = await new DependAgent().check({
-					projectPath,
+				const resolvedProjectPath = projectPath ?? process.cwd();
+				const result = await new DepAgent().check({
+					projectPath: resolvedProjectPath,
+					manifestPaths: await requireProjectIndex(resolvedProjectPath),
 					maxDepth: parseDepth(options.depth),
 					ignorePatterns: options.ignore,
 					noCache: options.cache === false,
@@ -125,6 +234,17 @@ export async function runCli(argv: string[]): Promise<void> {
 		.option(
 			"--major-strategy <strategy>",
 			"major update strategy: next or latest",
+		)
+		.option(
+			"--strategy <strategy>",
+			"update strategy: current-major, next, latest, or target-major",
+		)
+		.option("--target-major <number>", "target major version")
+		.option(
+			"--rule <json>",
+			"manifest/package-scoped update rule as JSON; repeatable",
+			(value, values: string[]) => [...values, value],
+			[],
 		)
 		.option("--path <dir>")
 		.option("--manifest <file>")
@@ -143,8 +263,10 @@ export async function runCli(argv: string[]): Promise<void> {
 				packages: string[],
 				options: {
 					major?: boolean;
-					all?: boolean;
 					majorStrategy?: string;
+					strategy?: string;
+					targetMajor?: string;
+					rule: string[];
 					path?: string;
 					manifest?: string;
 					depth?: string;
@@ -155,14 +277,19 @@ export async function runCli(argv: string[]): Promise<void> {
 				},
 			) => {
 				const manifestPaths = options.manifest ? [options.manifest] : undefined;
-				const result = await new DependAgent().update({
-					projectPath: options.path,
+				const resolvedProjectPath = options.path ?? process.cwd();
+				const result = await new DepAgent().update({
+					projectPath: resolvedProjectPath,
 					packages,
-					manifestPaths,
+					manifestPaths:
+						manifestPaths ?? (await requireProjectIndex(resolvedProjectPath)),
 					maxDepth: parseDepth(options.depth),
 					ignorePatterns: options.ignore,
 					allowMajor: Boolean(options.major),
 					majorStrategy: parseMajorStrategy(options.majorStrategy),
+					strategy: parseUpdateStrategy(options.strategy),
+					targetMajor: parseTargetMajor(options.targetMajor),
+					rules: options.rule.map(parseRule),
 					dryRun: Boolean(options.dryRun),
 					syncLockfile: options.syncLockfile,
 					noCache: options.cache === false,
@@ -174,6 +301,11 @@ export async function runCli(argv: string[]): Promise<void> {
 	program.command("mcp").action(async () => {
 		await startMcp();
 	});
+	if (argv.length <= 2) {
+		console.log(`DepAgent ${PACKAGE_VERSION}`);
+		program.outputHelp();
+		return;
+	}
 	await program.parseAsync(argv);
 }
 
