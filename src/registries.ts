@@ -39,11 +39,38 @@ function encodePackageName(ecosystem: Ecosystem, packageName: string): string {
 export class RegistryService {
 	private readonly cache = new Map<string, Promise<string>>();
 	private readonly versionsCache = new Map<string, Promise<string[]>>();
+	private activeRequests = 0;
+	private readonly queuedRequests: Array<() => void> = [];
 
 	constructor(
 		private readonly timeoutMs = 10000,
 		private readonly fetcher: RegistryFetcher = fetch,
+		private readonly maxConcurrentRequests = 6,
 	) {}
+
+	private schedule<T>(task: () => Promise<T>): Promise<T> {
+		return new Promise<T>((resolve, reject) => {
+			this.queuedRequests.push(() => {
+				this.activeRequests += 1;
+				task()
+					.then(resolve, reject)
+					.finally(() => {
+						this.activeRequests -= 1;
+						this.startQueuedRequests();
+					});
+			});
+			this.startQueuedRequests();
+		});
+	}
+
+	private startQueuedRequests(): void {
+		while (
+			this.activeRequests < this.maxConcurrentRequests &&
+			this.queuedRequests.length > 0
+		) {
+			this.queuedRequests.shift()?.();
+		}
+	}
 
 	getLatest(ecosystem: Ecosystem, packageName: string): Promise<string> {
 		const key = `${ecosystem}:${normalizePackageName(ecosystem, packageName)}`;
@@ -64,6 +91,10 @@ export class RegistryService {
 	}
 
 	private async requestJson(url: string): Promise<unknown> {
+		return this.schedule(() => this.requestJsonNow(url));
+	}
+
+	private async requestJsonNow(url: string): Promise<unknown> {
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 		try {
@@ -107,6 +138,10 @@ export class RegistryService {
 	}
 
 	private async requestText(url: string): Promise<string> {
+		return this.schedule(() => this.requestTextNow(url));
+	}
+
+	private async requestTextNow(url: string): Promise<string> {
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 		try {
