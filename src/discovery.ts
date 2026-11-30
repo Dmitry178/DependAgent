@@ -16,6 +16,7 @@ export const ignoredDirectories = new Set([
 	".next",
 	".turbo",
 	".cache",
+	".depagent",
 ]);
 
 interface IgnoreRule {
