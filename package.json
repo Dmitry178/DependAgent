@@ -4,7 +4,8 @@
 	"description": "A local dependency update CLI and MCP server for polyglot repositories.",
 	"type": "module",
 	"bin": {
-		"dependagent": "dist/index.js"
+		"dependagent": "dist/index.js",
+		"depagent": "dist/index.js"
 	},
 	"files": [
 		"dist"
