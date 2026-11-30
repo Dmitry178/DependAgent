@@ -117,3 +117,21 @@ All notable changes to DependAgent are documented in this file.
 - Added polyglot monorepository and MCP integration tests.
 - Added GitHub Actions CI validation and npm publication workflows.
 - Added npm package content verification before publication.
+
+## v0.2.0 Safe major update foundation
+
+- Added an MCP confirmation gate for major dependency updates.
+- Added structured warnings about possible breaking changes before major mutations.
+- Prevented major-update mutations until the user explicitly confirms continuation.
+- Added a major update preview with current versions, latest versions, major gaps, and available strategies.
+
+## v0.2.1 Smart major stepping
+
+- Added registry version history lookup for npm, PyPI, Go, and crates.io.
+- Added `next` and `latest` strategies for multi-major updates.
+- Preserved version prefixes during stepped major updates.
+- Treated Go `0.x` minor-line changes as major-risk updates.
+- Added direct versus stepped major update reporting.
+- Made every discovered manifest visible in human-readable output, including manifests with no updates.
+- Added registry diagnostics with ecosystem, package, request URL, HTTP status, and underlying network or response errors.
+- Kept manifest output compact by default; added `check --all` and MCP `includeAll: true` for full manifest listings.
