@@ -1,6 +1,6 @@
-# DependAgent architecture
+# DepAgent architecture
 
-DependAgent is a local Node.js CLI and MCP server for checking and updating
+DepAgent is a local Node.js CLI and MCP server for checking and updating
 dependency versions. It is not a web application: there is no frontend,
 backend service, database, or hosted runtime.
 
@@ -11,25 +11,25 @@ manager to refresh a lockfile.
 
 ## Supported ecosystems
 
-| Manifest | Ecosystem | Registry |
-| --- | --- | --- |
-| `package.json` | npm | `registry.npmjs.org` |
-| `pyproject.toml` | Python | `pypi.org` |
-| `go.mod` | Go | `proxy.golang.org` |
-| `Cargo.toml` | Rust | `crates.io` |
+| Manifest         | Ecosystem | Registry             |
+| ---------------- | --------- | -------------------- |
+| `package.json`   | npm       | `registry.npmjs.org` |
+| `pyproject.toml` | Python    | `pypi.org`           |
+| `go.mod`         | Go        | `proxy.golang.org`   |
+| `Cargo.toml`     | Rust      | `crates.io`          |
 
 ## Runtime structure
 
 ```text
-CLI (`dependagent check|update`) ─┐
-                                  ├─> DependAgent (`src/engine.ts`)
-MCP server (`dependagent mcp`) ───┘            │
-                                               ├─ discover manifests
-                                               ├─ parse dependencies
-                                               ├─ query registries
-                                               ├─ classify and plan updates
-                                               ├─ write changed manifests
-                                               └─ optionally sync lockfiles
+CLI (`depagent check|update`) ─┐
+                               ├─> DepAgent (`src/engine.ts`)
+MCP server (`depagent mcp`) ───┘            │
+                                            ├─ discover manifests
+                                            ├─ parse dependencies
+                                            ├─ query registries
+                                            ├─ classify and plan updates
+                                            ├─ write changed manifests
+                                            └─ optionally sync lockfiles
 ```
 
 Both interfaces call the same `DependAgent` class. The interface layer only
@@ -93,18 +93,17 @@ discovered paths are sorted.
 - `src/discovery.ts` – recursive filesystem discovery of the four supported
   manifest names. It respects `.gitignore`, custom ignore patterns, a maximum
   depth, and a list of common generated/vendor directories.
-- `src/manifest-cache.ts` – loads `dependagent.json` or
-  `.dependagent.json`, resolves workspace information, and stores discovery
-  metadata in the operating-system cache directory.
+- `src/manifest-cache.ts` – loads `.depagent/config.toml`, resolves workspace
+  information, and stores discovery metadata in the operating-system cache
+  directory.
+- `src/project-index.ts` – manages the project-local `.depagent/index.json`
+  manifest index used by CLI and MCP operations.
 
-The repository configuration supports only:
+The repository configuration is stored in `.depagent/config.toml`:
 
-```json
-{
-  "manifests": ["apps/web/package.json"],
-  "ignore": ["examples/**"],
-  "maxDepth": 5
-}
+```toml
+max_depth = 5
+ignore_patterns = ["examples/**"]
 ```
 
 CLI/MCP options override configuration values. Manifest paths must be relative,
@@ -159,15 +158,15 @@ dependencies can still be processed.
 `src/lockfiles.ts` resolves one synchronization scope and runs a native command
 with `child_process.spawn`:
 
-| Situation | Command |
-| --- | --- |
-| npm project | `npm install --package-lock-only` |
-| pnpm project/workspace | `pnpm install --lockfile-only` |
-| Yarn project | `yarn install` |
-| Poetry `pyproject.toml` | `poetry lock` |
-| Other Python project | `uv lock` |
-| Go module | `go mod tidy` |
-| Cargo project/workspace | `cargo update` |
+| Situation               | Command                           |
+| ----------------------- | --------------------------------- |
+| npm project             | `npm install --package-lock-only` |
+| pnpm project/workspace  | `pnpm install --lockfile-only`    |
+| Yarn project            | `yarn install`                    |
+| Poetry `pyproject.toml` | `poetry lock`                     |
+| Other Python project    | `uv lock`                         |
+| Go module               | `go mod tidy`                     |
+| Cargo project/workspace | `cargo update`                    |
 
 JavaScript and Cargo workspaces are detected by their workspace declarations.
 The engine runs synchronization at most once per resolved scope. A missing
