@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { DependAgent } from "./engine.js";
-import type { OperationResult } from "./types.js";
+import type { MajorStrategy, OperationResult, UpdateRecord } from "./types.js";
 import { PACKAGE_VERSION } from "./version.js";
 
 export function exitCodeForResult(
@@ -29,37 +29,56 @@ function parseDepth(value: string | undefined): number | undefined {
 	return depth;
 }
 
+function parseMajorStrategy(
+	value: string | undefined,
+): MajorStrategy | undefined {
+	if (value === undefined) return undefined;
+	if (value === "next" || value === "latest") return value;
+	throw new Error(`Invalid major strategy: ${value}. Use 'next' or 'latest'.`);
+}
+
+function updateLine(item: UpdateRecord, suffix = ""): string {
+	return `  - ${item.packageName}: ${item.currentVersion} -> ${item.latestVersion}${suffix}`;
+}
+
 function print(result: OperationResult, json: boolean): void {
 	if (json) {
 		console.log(JSON.stringify(result, null, 2));
 		return;
 	}
+	if (!result.manifests.length) {
+		console.log(
+			result.discoveredManifests > 0
+				? "No dependency updates found."
+				: "No supported manifests found.",
+		);
+	} else {
+		console.log("Dependency manifests:");
+	}
 	for (const manifest of result.manifests) {
-		console.log(`\n${manifest.path}`);
-		if (manifest.minor.length) {
-			console.log("  Minor updates:");
-			for (const item of manifest.minor)
-				console.log(
-					`    ${item.packageName}: ${item.currentRange} -> ${item.latestVersion}`,
-				);
-		}
-		if (manifest.major.length) {
-			console.log("  Major updates:");
-			for (const item of manifest.major)
-				console.log(
-					`    ${item.packageName}: ${item.currentRange} -> ${item.latestVersion}`,
-				);
-		}
-		if (manifest.pinned.length) {
-			console.log("  Pinned updates skipped:");
-			for (const item of manifest.pinned)
-				console.log(
-					`    ${item.packageName}: ${item.currentRange} -> ${item.latestVersion} [pinned - skipped]`,
-				);
-		}
+		console.log(`- ${manifest.path}`);
+		for (const item of manifest.minor) console.log(updateLine(item));
+		for (const item of manifest.major)
+			console.log(
+				updateLine(
+					item,
+					` [major${item.majorPath ? `, ${item.majorPath}` : ""}]`,
+				),
+			);
+		for (const item of manifest.pinned)
+			console.log(updateLine(item, " [pinned - skipped]"));
+		if (
+			manifest.minor.length === 0 &&
+			manifest.major.length === 0 &&
+			manifest.pinned.length === 0
+		)
+			console.log("  - no updates found");
 	}
 	for (const change of result.changes) console.log(`Changed: ${change}`);
-	for (const warning of result.warnings) console.error(warning);
+	if (result.warnings.length) {
+		console.error("\nWarnings:");
+		for (const warning of result.warnings) console.error(`- ${warning}`);
+	}
 }
 
 export async function runCli(argv: string[]): Promise<void> {
@@ -68,6 +87,7 @@ export async function runCli(argv: string[]): Promise<void> {
 		.command("check", { isDefault: true })
 		.argument("[path]")
 		.option("--json")
+		.option("--all", "include manifests without available updates")
 		.option("--depth <number>", "maximum discovery depth")
 		.option("--no-cache", "ignore and refresh the discovery cache")
 		.option(
@@ -81,6 +101,7 @@ export async function runCli(argv: string[]): Promise<void> {
 				projectPath: string | undefined,
 				options: {
 					json?: boolean;
+					all?: boolean;
 					depth: string;
 					ignore: string[];
 					cache?: boolean;
@@ -91,6 +112,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					maxDepth: parseDepth(options.depth),
 					ignorePatterns: options.ignore,
 					noCache: options.cache === false,
+					includeAll: options.all,
 				});
 				print(result, Boolean(options.json));
 				process.exitCode = exitCodeForResult("check", result);
@@ -100,6 +122,10 @@ export async function runCli(argv: string[]): Promise<void> {
 		.command("update")
 		.argument("[packages...]")
 		.option("--major")
+		.option(
+			"--major-strategy <strategy>",
+			"major update strategy: next or latest",
+		)
 		.option("--path <dir>")
 		.option("--manifest <file>")
 		.option("--depth <number>", "maximum discovery depth")
@@ -117,6 +143,8 @@ export async function runCli(argv: string[]): Promise<void> {
 				packages: string[],
 				options: {
 					major?: boolean;
+					all?: boolean;
+					majorStrategy?: string;
 					path?: string;
 					manifest?: string;
 					depth?: string;
@@ -134,6 +162,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					maxDepth: parseDepth(options.depth),
 					ignorePatterns: options.ignore,
 					allowMajor: Boolean(options.major),
+					majorStrategy: parseMajorStrategy(options.majorStrategy),
 					dryRun: Boolean(options.dryRun),
 					syncLockfile: options.syncLockfile,
 					noCache: options.cache === false,
