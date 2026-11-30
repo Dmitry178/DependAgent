@@ -42,11 +42,10 @@ describe("manifest discovery cache", () => {
 
 	it("loads explicit manifests and warns for missing paths", async () => {
 		const root = await project("dependagent-config-");
+		await fs.mkdir(path.join(root, ".depagent"), { recursive: true });
 		await fs.writeFile(
-			path.join(root, "dependagent.json"),
-			JSON.stringify({
-				manifests: ["package.json", "missing/go.mod"],
-			}),
+			path.join(root, ".depagent", "config.toml"),
+			'manifest_paths = ["package.json", "missing/go.mod"]\n',
 		);
 		await fs.writeFile(path.join(root, "package.json"), "{}");
 
@@ -65,7 +64,8 @@ describe("manifest discovery cache", () => {
 
 	it("rejects invalid configuration and path traversal", async () => {
 		const invalidRoot = await project("dependagent-invalid-config-");
-		await fs.writeFile(path.join(invalidRoot, "dependagent.json"), "{");
+		await fs.mkdir(path.join(invalidRoot, ".depagent"), { recursive: true });
+		await fs.writeFile(path.join(invalidRoot, ".depagent", "config.toml"), "{");
 		await expect(
 			discoverCachedManifests({
 				projectPath: invalidRoot,
@@ -76,9 +76,10 @@ describe("manifest discovery cache", () => {
 		});
 
 		const traversalRoot = await project("dependagent-traversal-");
+		await fs.mkdir(path.join(traversalRoot, ".depagent"), { recursive: true });
 		await fs.writeFile(
-			path.join(traversalRoot, "dependagent.json"),
-			JSON.stringify({ manifests: ["../package.json"] }),
+			path.join(traversalRoot, ".depagent", "config.toml"),
+			'manifest_paths = ["../package.json"]\n',
 		);
 		await expect(
 			discoverCachedManifests({
