@@ -72,10 +72,10 @@ Status: Completed
 - Implement the global operating system cache outside the target repository.
 - Derive cache file names from the normalized project root using a truncated SHA 256 hash.
 - Add atomic cache writes and silent fallback when cache storage is unavailable or invalid.
-- Add optional dependagent.json and .dependagent.json configuration loading.
+- Add project configuration loading from `.depagent/config.toml`.
 - Validate configuration fields, relative manifest paths, and path traversal.
 - Apply configuration precedence from CLI or MCP parameters, then repository configuration, then defaults.
-- Add configuration errors for invalid JSON and unsafe manifest paths.
+- Add configuration errors for invalid TOML and unsafe manifest paths.
 - Add warnings for configured manifest paths that do not exist.
 - Cache discovered manifest paths and the detected ecosystem using the canonical Ecosystem type and crates identifier.
 - Cache workspace topology and workspace root modification times.
@@ -96,7 +96,7 @@ Status: Completed
 - Add unit tests for SemVer, constraints, adapters, and cache behavior.
 - Add integration fixtures for monorepositories, `.gitignore`, workspaces, dry-run, and lockfile failures.
 - Add GitHub Actions workflows for continuous integration and release validation.
-- Automate npm package publication on version tags or GitHub releases so DependAgent can be consumed through `npx`.
+- Automate npm package publication on version tags or GitHub releases so DepAgent can be consumed through `npx`.
 - Verify the built package with `npm pack --dry-run` before publication.
 
 ## Phase 2: v0.2.x Smart upgrades and verification
@@ -119,21 +119,35 @@ Status: Completed
 - Add MCP parameters and structured response fields for stepped major updates.
 - Report when an update is a direct major jump or a one major step.
 
-### Phase 2.2: Per-target update strategies
+### Phase 2.2: Per-target update strategies and project configuration
 
-Status: Planned
+Status: Completed
 
-- Define `current-major` selection for the latest version within the current major line.
-- Define per-target `next`, `latest`, and explicit `target-major` selection.
+- Implement `current-major` selection for the latest version within the current major line.
+- Implement per-target `next`, `latest`, and explicit `target-major` selection.
 - Support different update strategies for different manifests and packages in one monorepository operation.
 - Add MCP rule arrays with manifest-scoped and package-scoped strategy selection.
-- Add a preview that reports the selected strategy, target version, classification, and confirmation requirement for every package.
-- Add CLI support for repeatable manifest-scoped update rules.
+- Report the selected strategy and target version for every affected package.
+- Add CLI strategy, target-major, and repeatable manifest-scoped rule options.
 - Preserve major confirmation and version-prefix behavior for all strategies.
 
-Status: Planned
+- Add `depagent init`.
+- Create `.depagent/config.toml` and `.depagent/.gitignore`.
+- Use TOML for project configuration and remove legacy JSON configuration files.
+- Show version and command help when the CLI is run without arguments.
 
-### Phase 2.3: Peer dependency compatibility analysis
+### Phase 2.3: Persistent dependency index
+
+Status: Completed
+
+- Add `depagent index` for explicit manifest discovery refresh.
+- Store discovered manifests in `.depagent/index.json`.
+- Make CLI `check` and `update` use the project index.
+- Automatically create the index on the first MCP check or update.
+- Add the MCP `index_dependencies` tool and `refreshIndex` parameter.
+- Tell AI agents when reindexing is appropriate after manifest files change.
+
+### Phase 2.4: Peer dependency compatibility analysis
 
 Status: Planned
 
@@ -143,7 +157,7 @@ Status: Planned
 - Include compatibility warnings in CLI and MCP results.
 - Prevent automatic mutation when a configured compatibility policy rejects the update.
 
-### Phase 2.4: AI assisted changelog and migration hints
+### Phase 2.5: AI assisted changelog and migration hints
 
 Status: Planned
 
@@ -154,7 +168,7 @@ Status: Planned
 - Keep external changelog retrieval timeout bound and best effort.
 - Return warnings when changelog or release information is unavailable.
 
-### Phase 2.5: Verify and rollback
+### Phase 2.6: Verify and rollback
 
 Status: Planned
 
@@ -197,7 +211,7 @@ Status: Planned
 - Add configuration for GitHub, Docker Hub, and GHCR registry credentials without storing secrets in project files.
 - Add machine readable output suitable for CI jobs.
 - Document CI exit code behavior and warning handling.
-- Add a GitHub Actions workflow for DependAgent itself.
+- Add a GitHub Actions workflow for DepAgent itself.
 - Add release packaging and publish verification for npm and container artifacts.
 
 ## Phase 4: v0.4.x Future capabilities
