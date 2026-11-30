@@ -10,11 +10,12 @@ When path is omitted, the command scans the current working directory.
 Options:
 
 - `--json`: emit machine-readable JSON
+- `--all`: include manifests without available updates
 - `--depth <number>`: maximum discovery depth; default `5`
 - `--ignore <glob>`: add an ignored path pattern; repeatable
 - `--no-cache`: ignore the manifest discovery cache and refresh it
 
-Discovery always skips node_modules, .git, .venv, venv, env, __pycache__, target, vendor, dist, build, .next, .turbo, and .cache. The root .gitignore is also applied.
+Discovery always skips node_modules, .git, .venv, venv, env, **pycache**, target, vendor, dist, build, .next, .turbo, and .cache. The root .gitignore is also applied.
 
 ### `dependagent update [packages...]`
 
@@ -23,6 +24,7 @@ Updates minor dependencies by default.
 Options:
 
 - `--major`: allow major updates
+- `--major-strategy <next|latest>`: choose the next major line or the latest version when multiple major versions are available
 - `--path <dir>`: limit manifests to a directory
 - `--manifest <file>`: limit the operation to a manifest
 - `--dry-run`: show planned changes without writing
@@ -39,7 +41,21 @@ Starts the MCP server over stdio. Protocol messages are read from stdin and writ
 
 ## Output
 
-Human output is grouped by relative manifest path and then by `Minor updates`, `Major updates`, and `Pinned updates skipped`. JSON output contains equivalent structured groups, the number of discovered manifests, and warnings.
+Human output lists manifests with available updates, grouped by relative
+manifest path. The `check` command supports `--all` when a complete manifest
+inventory is needed:
+
+```text
+Dependency manifests:
+- apps/web/package.json
+  - typescript: 6.0.3 -> 7.0.2 [major]
+- services/api/go.mod
+  - golang.org/x/crypto: v0.38.0 -> v0.39.4 [major, stepped]
+- apps/desktop/Cargo.toml
+  - no updates found
+```
+
+JSON output contains equivalent structured groups, the number of discovered manifests, and warnings. Registry warnings include the ecosystem, package, request URL, HTTP status when available, and the underlying network or response error.
 
 Minor output uses the form `package-name: current-range -> latest-version`. Pinned items include the text `[pinned - skipped]`.
 
