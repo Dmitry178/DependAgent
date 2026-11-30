@@ -2,13 +2,35 @@
 
 ## Transport
 
-DependAgent runs as an MCP server over stdio:
+DepAgent runs as an MCP server over stdio:
 
 ```bash
-npx dependagent mcp
+npx depagent mcp
 ```
 
 All tool descriptions and schemas must clearly communicate safety behavior, manifest scope, and the difference between minor and major updates.
+
+## `index_dependencies`
+
+Purpose: discover and persist supported dependency manifests in
+`.depagent/index.json`.
+
+Use this tool when new dependency files may have been added or removed.
+`check_dependencies` and update tools automatically create the index on first
+use, but use the saved index afterward.
+
+Input:
+
+```json
+{
+	"projectPath": "string, optional",
+	"maxDepth": "number, optional",
+	"ignorePatterns": ["string, optional"],
+	"refreshCache": "boolean, optional"
+}
+```
+
+The result includes the manifest count and added/removed manifest paths.
 
 ## `check_dependencies`
 
@@ -24,7 +46,12 @@ Input:
 	"maxDepth": "number, optional",
 	"ignorePatterns": ["string, optional"],
 	"manifestPaths": ["string, optional"],
-	"refreshCache": "boolean, optional"
+	"refreshCache": "boolean, optional",
+	"refreshIndex": "boolean, optional",
+	"includeAll": "boolean, optional",
+	"strategy": "string, optional",
+	"targetMajor": "number, optional",
+	"rules": "array, optional"
 }
 ```
 
@@ -45,7 +72,11 @@ Input:
 	"maxDepth": "number, optional",
 	"ignorePatterns": ["string, optional"],
 	"refreshCache": "boolean, optional",
-	"includeAll": "boolean, optional"
+	"includeAll": "boolean, optional",
+	"refreshIndex": "boolean, optional",
+	"strategy": "string, optional",
+	"targetMajor": "number, optional",
+	"rules": "array, optional"
 }
 ```
 
@@ -65,6 +96,10 @@ Input:
 	"ignorePatterns": ["string, optional"],
 	"refreshCache": "boolean, optional",
 	"includeAll": "boolean, optional",
+	"refreshIndex": "boolean, optional",
+	"strategy": "\"current-major\" | \"next\" | \"latest\" | \"target-major\", optional",
+	"targetMajor": "number, optional",
+	"rules": "array of manifest/package-scoped update rules, optional",
 	"confirmMajor": "boolean, required for execution",
 	"majorStrategy": "\"next\" | \"latest\", required when the major gap is greater than one"
 }
@@ -88,6 +123,27 @@ choose `majorStrategy`:
 
 The response identifies stepped updates with `majorPath: "stepped"` and direct
 updates with `majorPath: "direct"`.
+
+Rules allow one MCP operation to use different policies in a monorepository:
+
+```json
+{
+	"confirmMajor": true,
+	"rules": [
+		{
+			"manifestPath": "apps/android-client/package.json",
+			"packages": ["typescript"],
+			"strategy": "current-major"
+		},
+		{
+			"manifestPath": "apps/web-client/package.json",
+			"packages": ["typescript"],
+			"strategy": "target-major",
+			"targetMajor": 6
+		}
+	]
+}
+```
 
 ## Result shape
 
@@ -119,6 +175,10 @@ Pass `includeAll: true` to include every discovered manifest, including those
 without available updates. Registry failures are returned in `warnings` and
 include the ecosystem, package name, complete request URL, HTTP status when
 available, and the underlying network or response error.
+
+If `refreshIndex` is `true`, the operation refreshes the project manifest index
+before checking or updating. Agents should call `index_dependencies` when the
+user reports newly added or removed dependency files.
 
 Minor updates keep the current major version. Major updates are potentially breaking and are never applied by the minor tool. Pinned dependencies are returned in `pinned` and are never modified. Registry failures and lockfile failures are returned in `warnings`.
 
