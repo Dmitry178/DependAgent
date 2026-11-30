@@ -2,7 +2,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { DependAgent } from "./engine.js";
+import { DepAgent } from "./engine.js";
+import {
+	indexManifestPaths,
+	indexProject,
+	readProjectIndex,
+} from "./project-index.js";
 import type { OperationResult } from "./types.js";
 import { PACKAGE_VERSION } from "./version.js";
 
@@ -15,6 +20,21 @@ const input = {
 	syncLockfile: z.boolean().optional(),
 	refreshCache: z.boolean().optional(),
 	includeAll: z.boolean().optional(),
+	refreshIndex: z.boolean().optional(),
+	strategy: z
+		.enum(["current-major", "next", "latest", "target-major"])
+		.optional(),
+	targetMajor: z.number().int().nonnegative().optional(),
+	rules: z
+		.array(
+			z.object({
+				manifestPath: z.string(),
+				packages: z.array(z.string()).optional(),
+				strategy: z.enum(["current-major", "next", "latest", "target-major"]),
+				targetMajor: z.number().int().nonnegative().optional(),
+			}),
+		)
+		.optional(),
 };
 
 const majorInput = {
@@ -32,6 +52,8 @@ function majorPreview(result: OperationResult) {
 			latestVersion: update.latestVersion,
 			majorGap: update.majorGap ?? 0,
 			availableStrategies: update.availableStrategies ?? [],
+			strategy: update.strategy,
+			targetMajor: update.targetMajor,
 		})),
 	);
 }
@@ -55,6 +77,15 @@ function errorResponse(error: unknown): CallToolResult {
 	};
 }
 
+async function ensureProjectIndex(
+	projectPath: string | undefined,
+	refreshIndex: boolean | undefined,
+) {
+	const root = projectPath ?? process.cwd();
+	const existing = refreshIndex ? null : await readProjectIndex(root);
+	return existing ?? (await indexProject(root)).index;
+}
+
 async function toolResponse(
 	action: () => Promise<unknown>,
 ): Promise<CallToolResult> {
@@ -71,9 +102,34 @@ async function toolResponse(
 
 export function createMcpServer(): McpServer {
 	const server = new McpServer({
-		name: "dependagent",
+		name: "depagent",
 		version: PACKAGE_VERSION,
 	});
+	server.tool(
+		"index_dependencies",
+		"Discover and persist all supported dependency manifests in .depagent/index.json. Use this tool when new dependency files may have been added or removed. check_dependencies and update tools automatically create the index on first use, but normally use the saved index afterward.",
+		{
+			projectPath: z.string().optional(),
+			maxDepth: z.number().int().nonnegative().optional(),
+			ignorePatterns: z.array(z.string()).optional(),
+			refreshCache: z.boolean().optional(),
+		},
+		async (args) =>
+			toolResponse(async () => {
+				const result = await indexProject(args.projectPath ?? process.cwd(), {
+					maxDepth: args.maxDepth,
+					ignorePatterns: args.ignorePatterns ?? [],
+					noCache: true,
+				});
+				return {
+					indexPath: ".depagent/index.json",
+					manifestCount: result.index.manifests.length,
+					added: result.added,
+					removed: result.removed,
+					created: result.created,
+				};
+			}),
+	);
 	server.tool(
 		"check_dependencies",
 		"Recursively scan a project for outdated JavaScript, Python, Go, and Rust dependencies. Results are grouped by manifest path and divided into minor, major, and pinned updates. This tool never changes files.",
@@ -84,29 +140,43 @@ export function createMcpServer(): McpServer {
 			manifestPaths: z.array(z.string()).optional(),
 			refreshCache: z.boolean().optional(),
 			includeAll: z.boolean().optional(),
+			refreshIndex: z.boolean().optional(),
+			strategy: input.strategy,
+			targetMajor: input.targetMajor,
+			rules: input.rules,
 		},
 		async (args) =>
-			toolResponse(() =>
-				new DependAgent().check({
+			toolResponse(async () => {
+				const index = await ensureProjectIndex(
+					args.projectPath,
+					args.refreshIndex,
+				);
+				return new DepAgent().check({
 					...args,
+					manifestPaths: args.manifestPaths ?? indexManifestPaths(index),
 					noCache: args.refreshCache,
 					includeAll: args.includeAll,
-				}),
-			),
+				});
+			}),
 	);
 	server.tool(
 		"update_minor_dependencies",
 		"Update non-pinned dependencies within their current major version. Manifest formatting is preserved. Optionally synchronize lockfiles; failures are returned as warnings.",
 		input,
 		async (args) =>
-			toolResponse(() =>
-				new DependAgent().update({
+			toolResponse(async () => {
+				const index = await ensureProjectIndex(
+					args.projectPath,
+					args.refreshIndex,
+				);
+				return new DepAgent().update({
 					...args,
+					manifestPaths: args.manifestPaths ?? indexManifestPaths(index),
 					allowMajor: false,
 					noCache: args.refreshCache,
 					includeAll: args.includeAll,
-				}),
-			),
+				});
+			}),
 	);
 	server.tool(
 		"update_major_dependencies",
@@ -115,8 +185,13 @@ export function createMcpServer(): McpServer {
 		async (args) => {
 			if (args.confirmMajor !== true) {
 				try {
-					const checked = await new DependAgent().check({
+					const index = await ensureProjectIndex(
+						args.projectPath,
+						args.refreshIndex,
+					);
+					const checked = await new DepAgent().check({
 						...args,
+						manifestPaths: args.manifestPaths ?? indexManifestPaths(index),
 						noCache: args.refreshCache,
 						includeAll: args.includeAll,
 					});
@@ -142,8 +217,13 @@ export function createMcpServer(): McpServer {
 			}
 			if (!args.majorStrategy) {
 				try {
-					const checked = await new DependAgent().check({
+					const index = await ensureProjectIndex(
+						args.projectPath,
+						args.refreshIndex,
+					);
+					const checked = await new DepAgent().check({
 						...args,
+						manifestPaths: args.manifestPaths ?? indexManifestPaths(index),
 						noCache: args.refreshCache,
 						includeAll: args.includeAll,
 					});
@@ -168,14 +248,19 @@ export function createMcpServer(): McpServer {
 					return errorResponse(error);
 				}
 			}
-			return toolResponse(() =>
-				new DependAgent().update({
+			return toolResponse(async () => {
+				const index = await ensureProjectIndex(
+					args.projectPath,
+					args.refreshIndex,
+				);
+				return new DepAgent().update({
 					...args,
+					manifestPaths: args.manifestPaths ?? indexManifestPaths(index),
 					allowMajor: true,
 					noCache: args.refreshCache,
 					includeAll: args.includeAll,
-				}),
-			);
+				});
+			});
 		},
 	);
 	return server;
