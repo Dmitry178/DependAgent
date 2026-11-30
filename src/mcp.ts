@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { DependAgent } from "./engine.js";
+import type { OperationResult } from "./types.js";
 import { PACKAGE_VERSION } from "./version.js";
 
 const input = {
@@ -13,7 +14,46 @@ const input = {
 	packages: z.array(z.string()).optional(),
 	syncLockfile: z.boolean().optional(),
 	refreshCache: z.boolean().optional(),
+	includeAll: z.boolean().optional(),
 };
+
+const majorInput = {
+	...input,
+	confirmMajor: z.boolean().optional(),
+	majorStrategy: z.enum(["next", "latest"]).optional(),
+};
+
+function majorPreview(result: OperationResult) {
+	return result.manifests.flatMap((manifest) =>
+		manifest.major.map((update) => ({
+			manifestPath: manifest.path,
+			packageName: update.packageName,
+			currentVersion: update.currentVersion,
+			latestVersion: update.latestVersion,
+			majorGap: update.majorGap ?? 0,
+			availableStrategies: update.availableStrategies ?? [],
+		})),
+	);
+}
+
+function errorResponse(error: unknown): CallToolResult {
+	const code =
+		error &&
+		typeof error === "object" &&
+		"code" in error &&
+		typeof error.code === "string"
+			? error.code
+			: "OPERATION_FAILED";
+	return {
+		content: [
+			{
+				type: "text",
+				text: JSON.stringify({ code, error: String(error) }),
+			},
+		],
+		isError: true,
+	};
+}
 
 async function toolResponse(
 	action: () => Promise<unknown>,
@@ -25,25 +65,7 @@ async function toolResponse(
 			],
 		};
 	} catch (error) {
-		const code =
-			error &&
-			typeof error === "object" &&
-			"code" in error &&
-			typeof error.code === "string"
-				? error.code
-				: "OPERATION_FAILED";
-		return {
-			content: [
-				{
-					type: "text",
-					text: JSON.stringify({
-						code,
-						error: String(error),
-					}),
-				},
-			],
-			isError: true,
-		};
+		return errorResponse(error);
 	}
 }
 
@@ -61,12 +83,14 @@ export function createMcpServer(): McpServer {
 			ignorePatterns: z.array(z.string()).optional(),
 			manifestPaths: z.array(z.string()).optional(),
 			refreshCache: z.boolean().optional(),
+			includeAll: z.boolean().optional(),
 		},
 		async (args) =>
 			toolResponse(() =>
 				new DependAgent().check({
 					...args,
 					noCache: args.refreshCache,
+					includeAll: args.includeAll,
 				}),
 			),
 	);
@@ -80,21 +104,79 @@ export function createMcpServer(): McpServer {
 					...args,
 					allowMajor: false,
 					noCache: args.refreshCache,
+					includeAll: args.includeAll,
 				}),
 			),
 	);
 	server.tool(
 		"update_major_dependencies",
-		"Explicitly update non-pinned dependencies across major versions. This may introduce breaking changes. Use manifestPaths or packages for controlled monorepository updates and review the returned warnings.",
-		input,
-		async (args) =>
-			toolResponse(() =>
+		"Update non-pinned dependencies across major versions. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files.",
+		majorInput,
+		async (args) => {
+			if (args.confirmMajor !== true) {
+				try {
+					const checked = await new DependAgent().check({
+						...args,
+						noCache: args.refreshCache,
+						includeAll: args.includeAll,
+					});
+					return {
+						content: [
+							{
+								type: "text" as const,
+								text: JSON.stringify({
+									code: "MAJOR_CONFIRMATION_REQUIRED",
+									requiresConfirmation: true,
+									availableStrategies: ["next", "latest"],
+									warning:
+										"Major dependency updates may introduce breaking changes. Ask the user whether to continue. If the latest version is more than one major ahead, also ask whether to use the next major line or the latest version, then pass majorStrategy as 'next' or 'latest' together with confirmMajor=true.",
+									preview: majorPreview(checked),
+								}),
+							},
+						],
+						isError: true,
+					};
+				} catch (error) {
+					return errorResponse(error);
+				}
+			}
+			if (!args.majorStrategy) {
+				try {
+					const checked = await new DependAgent().check({
+						...args,
+						noCache: args.refreshCache,
+						includeAll: args.includeAll,
+					});
+					const preview = majorPreview(checked);
+					if (preview.some((item) => item.majorGap > 1))
+						return {
+							content: [
+								{
+									type: "text" as const,
+									text: JSON.stringify({
+										code: "MAJOR_STRATEGY_REQUIRED",
+										requiresConfirmation: true,
+										requiresStrategy: true,
+										availableStrategies: ["next", "latest"],
+										preview,
+									}),
+								},
+							],
+							isError: true,
+						};
+				} catch (error) {
+					return errorResponse(error);
+				}
+			}
+			return toolResponse(() =>
 				new DependAgent().update({
 					...args,
 					allowMajor: true,
 					noCache: args.refreshCache,
+					includeAll: args.includeAll,
 				}),
-			),
+			);
+		},
 	);
 	return server;
 }
