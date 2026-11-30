@@ -76,4 +76,41 @@ describe("registry service", () => {
 			"rate limit exceeded",
 		);
 	});
+
+	it("includes the registry URL for network failures", async () => {
+		const service = new RegistryService(1000, async () => {
+			throw new TypeError("fetch failed");
+		});
+
+		await expect(service.getLatest("pypi", "alpha")).rejects.toThrow(
+			"https://pypi.org/pypi/alpha/json",
+		);
+	});
+
+	it("reads and caches npm version history", async () => {
+		let calls = 0;
+		const service = new RegistryService(1000, async (input) => {
+			calls += 1;
+			expect(input).toBe("https://registry.npmjs.org/alpha");
+			return new Response(
+				JSON.stringify({
+					versions: {
+						"5.0.0": {},
+						"6.19.0": {},
+						"7.2.1": {},
+					},
+				}),
+				{ status: 200 },
+			);
+		});
+
+		const versions = await Promise.all([
+			service.getVersions("npm", "alpha"),
+			service.getVersions("npm", "alpha"),
+		]);
+
+		expect(versions[0]).toEqual(["5.0.0", "6.19.0", "7.2.1"]);
+		expect(versions[1]).toEqual(versions[0]);
+		expect(calls).toBe(1);
+	});
 });
