@@ -104,7 +104,7 @@ export class RegistryService {
 					signal: controller.signal,
 					headers: {
 						accept: "application/json",
-						"user-agent": "dependagent",
+						"user-agent": "depagent",
 					},
 				});
 			} catch (error) {
@@ -151,7 +151,7 @@ export class RegistryService {
 					signal: controller.signal,
 					headers: {
 						accept: "text/plain, application/json",
-						"user-agent": "dependagent",
+						"user-agent": "depagent",
 					},
 				});
 			} catch (error) {
