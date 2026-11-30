@@ -1,5 +1,11 @@
 import semver from "semver";
-import type { ConstraintKind, Ecosystem, UpdateKind } from "./types.js";
+import type {
+	ConstraintKind,
+	Ecosystem,
+	MajorStrategy,
+	MajorUpdatePath,
+	UpdateKind,
+} from "./types.js";
 
 export function extractVersion(value: string): string | null {
 	const match = value.match(/(\d+)\.(\d+)\.(\d+(?:[-+][0-9A-Za-z.-]+)?)/);
@@ -25,6 +31,7 @@ export function constraintKind(
 export function classifyUpdate(
 	current: string,
 	latest: string,
+	ecosystem?: Ecosystem,
 ): UpdateKind | null {
 	const currentVersion = extractVersion(current);
 	const latestVersion = extractVersion(latest);
@@ -36,6 +43,14 @@ export function classifyUpdate(
 	)
 		return null;
 	if (!semver.gt(latestVersion, currentVersion)) return null;
+	if (
+		ecosystem === "go" &&
+		semver.major(currentVersion) === 0 &&
+		semver.major(latestVersion) === 0
+	)
+		return semver.minor(latestVersion) === semver.minor(currentVersion)
+			? "minor"
+			: "major";
 	return semver.major(latestVersion) === semver.major(currentVersion)
 		? "minor"
 		: "major";
@@ -48,4 +63,82 @@ export function preservePrefix(current: string, latest: string): string {
 	return `${current.slice(0, match.index)}${version}${current.slice(
 		match.index + match[0].length,
 	)}`;
+}
+
+export interface MajorVersionSelection {
+	version: string;
+	path: MajorUpdatePath;
+}
+
+export function majorVersionGap(
+	current: string,
+	latest: string,
+	ecosystem?: Ecosystem,
+): number | null {
+	const currentVersion = extractVersion(current);
+	const latestVersion = extractVersion(latest);
+	if (
+		!currentVersion ||
+		!latestVersion ||
+		!semver.valid(currentVersion) ||
+		!semver.valid(latestVersion)
+	)
+		return null;
+	if (
+		ecosystem === "go" &&
+		semver.major(currentVersion) === 0 &&
+		semver.major(latestVersion) === 0
+	)
+		return semver.minor(latestVersion) - semver.minor(currentVersion);
+	return semver.major(latestVersion) - semver.major(currentVersion);
+}
+
+export function selectMajorVersion(
+	current: string,
+	latest: string,
+	versions: string[],
+	strategy: MajorStrategy,
+	ecosystem?: Ecosystem,
+): MajorVersionSelection | null {
+	const currentVersion = extractVersion(current);
+	const latestVersion = extractVersion(latest);
+	if (
+		!currentVersion ||
+		!latestVersion ||
+		!semver.valid(currentVersion) ||
+		!semver.valid(latestVersion)
+	)
+		return null;
+	const goZeroMajor =
+		ecosystem === "go" &&
+		semver.major(currentVersion) === 0 &&
+		semver.major(latestVersion) === 0;
+	const currentLevel = goZeroMajor
+		? semver.minor(currentVersion)
+		: semver.major(currentVersion);
+	const latestLevel = goZeroMajor
+		? semver.minor(latestVersion)
+		: semver.major(latestVersion);
+	if (latestLevel - currentLevel <= 1)
+		return { version: latest, path: "direct" };
+	if (strategy === "latest") return { version: latest, path: "direct" };
+
+	const candidates = versions
+		.map((version) => {
+			const extracted = extractVersion(version);
+			const parsed = extracted ? semver.valid(extracted) : null;
+			return parsed ? { original: version, parsed } : null;
+		})
+		.filter(
+			(candidate): candidate is { original: string; parsed: string } =>
+				candidate !== null &&
+				(goZeroMajor
+					? semver.major(candidate.parsed) === 0 &&
+						semver.minor(candidate.parsed) === currentLevel + 1
+					: semver.major(candidate.parsed) === currentLevel + 1) &&
+				semver.gt(candidate.parsed, currentVersion),
+		)
+		.sort((left, right) => semver.rcompare(left.parsed, right.parsed));
+	const selected = candidates[0];
+	return selected ? { version: selected.original, path: "stepped" } : null;
 }
