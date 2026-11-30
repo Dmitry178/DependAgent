@@ -66,6 +66,32 @@ describe("registry service", () => {
 		expect(calls).toBe(1);
 	});
 
+	it("limits concurrent registry requests", async () => {
+		let active = 0;
+		let maximum = 0;
+		const service = new RegistryService(
+			1000,
+			async () => {
+				active += 1;
+				maximum = Math.max(maximum, active);
+				await new Promise((resolve) => setTimeout(resolve, 1));
+				active -= 1;
+				return new Response(JSON.stringify({ info: { version: "2.0.0" } }), {
+					status: 200,
+				});
+			},
+			2,
+		);
+
+		await Promise.all(
+			["alpha", "bravo", "charlie", "delta"].map((name) =>
+				service.getLatest("pypi", name),
+			),
+		);
+
+		expect(maximum).toBe(2);
+	});
+
 	it("reports HTTP rate limit failures", async () => {
 		const service = new RegistryService(
 			1000,
