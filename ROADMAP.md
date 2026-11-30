@@ -98,13 +98,42 @@ Status: Completed
 - [x] Full integration and cache test coverage
 - [x] Add GitHub Actions CI and npm release workflows
 
-## v0.2.x Smart upgrades and verification
+## v0.2.0 Safe major update foundation
 
-Status: Planned
+- [x] Require explicit confirmation before MCP major mutations
+- [x] Warn about possible breaking changes before confirmation
+- [x] Prevent mutation when confirmation is missing
+- [x] Return a major update preview with current versions, latest versions, major gaps, and available strategies
 
-- [ ] Smart Major Stepping
+## v0.2.1: Smart major stepping
+
+- [x] Look up complete registry version history
+- [x] Offer `next` and `latest` major update strategies
+- [x] Preserve version prefixes for stepped major updates
+- [x] Treat Go `0.x` minor-line changes as major-risk updates
+- [x] Add CLI and MCP strategy parameters
+- [x] Report direct major jumps versus one-major steps
+
+## v0.2.2: Per-target update strategies
+
+- [ ] Add `current-major` updates that stay within the installed major line
+- [ ] Add explicit `target-major` selection
+- [ ] Support `current-major`, `next`, `latest`, and `target-major` per manifest and package
+- [ ] Support mixed update strategies in one monorepository operation
+- [ ] Add MCP rule arrays and per-package strategy previews
+- [ ] Add repeatable CLI manifest-scoped update rules
+- [ ] Preserve major confirmation and version-prefix behavior for all strategies
+
+## v0.2.3: Peer dependency compatibility analysis
+
 - [ ] Peer dependency compatibility analysis
+
+### Phase 2.3: AI assisted changelog and migration hints
+
 - [ ] AI assisted changelog and migration hints
+
+### Phase 2.4: Verify and rollback
+
 - [ ] Sequential major updates with test command
 - [ ] Automatic restore and rollback
 
