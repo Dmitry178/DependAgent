@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DependAgent } from "../src/engine.js";
+import { DepAgent } from "../src/engine.js";
 
 describe("dependagent engine", () => {
 	it("updates minor dependencies while skipping pinned dependencies", async () => {
@@ -18,7 +18,7 @@ describe("dependagent engine", () => {
 			getLatest: async (_ecosystem: string, name: string) =>
 				name === "alpha" ? "1.2.0" : "2.0.0",
 		};
-		const result = await new DependAgent(registry).update({
+		const result = await new DepAgent(registry).update({
 			projectPath: root,
 			syncLockfile: false,
 		});
@@ -37,7 +37,7 @@ describe("dependagent engine", () => {
 		const original = '{"dependencies":{"alpha":"^1.0.0"}}\n';
 		await fs.writeFile(manifest, original);
 		const registry = { getLatest: async () => "1.1.0" };
-		const result = await new DependAgent(registry).update({
+		const result = await new DepAgent(registry).update({
 			projectPath: root,
 			dryRun: true,
 			syncLockfile: false,
