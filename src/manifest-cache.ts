@@ -3,13 +3,14 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parse as parseToml } from "smol-toml";
 import { adapters } from "./adapters.js";
 import {
 	discoverManifests,
 	ignoredDirectories,
 	matchesIgnorePattern,
 } from "./discovery.js";
-import type { Ecosystem } from "./types.js";
+import type { Ecosystem, UpdateRule, UpdateStrategy } from "./types.js";
 
 const CACHE_SCHEMA_VERSION = 1 as const;
 const CACHE_TTL_MS = 600_000;
@@ -19,7 +20,7 @@ const MANIFEST_NAMES = new Set([
 	"go.mod",
 	"Cargo.toml",
 ]);
-const CONFIG_NAMES = ["dependagent.json", ".dependagent.json"] as const;
+const CONFIG_PATH = [".depagent", "config.toml"] as const;
 
 export type ManifestCacheErrorCode = "CONFIG_INVALID" | "CONFIG_PATH_TRAVERSAL";
 
@@ -37,6 +38,7 @@ interface RepositoryConfig {
 	manifests?: string[];
 	ignore?: string[];
 	maxDepth?: number;
+	rules?: UpdateRule[];
 }
 
 export interface ManifestDiscoveryOptions {
@@ -105,14 +107,14 @@ function cacheDirectory(): string {
 	if (process.platform === "win32")
 		return path.join(
 			process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"),
-			"dependagent",
+			"depagent",
 			"Cache",
 		);
 	if (process.platform === "darwin")
-		return path.join(os.homedir(), "Library", "Caches", "dependagent");
+		return path.join(os.homedir(), "Library", "Caches", "depagent");
 	return path.join(
 		process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), ".cache"),
-		"dependagent",
+		"depagent",
 	);
 }
 
@@ -134,14 +136,9 @@ async function readConfig(
 	configContent: string;
 	warnings: string[];
 }> {
-	const primary = path.join(projectRoot, CONFIG_NAMES[0]);
-	const secondary = path.join(projectRoot, CONFIG_NAMES[1]);
-	const configPath = (await exists(primary))
-		? primary
-		: (await exists(secondary))
-			? secondary
-			: null;
-	if (!configPath)
+	const configPath = path.join(projectRoot, ...CONFIG_PATH);
+	const configExists = await exists(configPath);
+	if (!configExists)
 		return { config: {}, configPath: null, configContent: "", warnings: [] };
 
 	let content: string;
@@ -155,7 +152,7 @@ async function readConfig(
 	}
 	let value: unknown;
 	try {
-		value = JSON.parse(content);
+		value = parseToml(content);
 	} catch (error) {
 		throw new ManifestConfigurationError(
 			"CONFIG_INVALID",
@@ -165,22 +162,31 @@ async function readConfig(
 	if (!value || typeof value !== "object" || Array.isArray(value)) {
 		throw new ManifestConfigurationError(
 			"CONFIG_INVALID",
-			`${path.basename(configPath)} must contain a JSON object`,
+			`${path.relative(projectRoot, configPath)} must contain a TOML table`,
 		);
 	}
 	const record = value as Record<string, unknown>;
-	const allowed = new Set(["manifests", "ignore", "maxDepth"]);
+	const allowed = new Set([
+		"manifests",
+		"ignore",
+		"maxDepth",
+		"manifest_paths",
+		"ignore_patterns",
+		"max_depth",
+		"rules",
+	]);
 	if (Object.keys(record).some((key) => !allowed.has(key))) {
 		throw new ManifestConfigurationError(
 			"CONFIG_INVALID",
-			`${path.basename(configPath)} contains an unknown field`,
+			`${path.relative(projectRoot, configPath)} contains an unknown field`,
 		);
 	}
 	const config: RepositoryConfig = {};
-	if ("manifests" in record) {
+	const manifests = record.manifests ?? record.manifest_paths;
+	if (manifests !== undefined) {
 		if (
-			!Array.isArray(record.manifests) ||
-			record.manifests.some(
+			!Array.isArray(manifests) ||
+			manifests.some(
 				(item) => typeof item !== "string" || item.trim().length === 0,
 			)
 		)
@@ -188,12 +194,13 @@ async function readConfig(
 				"CONFIG_INVALID",
 				"manifests must be an array of non-empty strings",
 			);
-		config.manifests = record.manifests;
+		config.manifests = manifests;
 	}
-	if ("ignore" in record) {
+	const ignore = record.ignore ?? record.ignore_patterns;
+	if (ignore !== undefined) {
 		if (
-			!Array.isArray(record.ignore) ||
-			record.ignore.some(
+			!Array.isArray(ignore) ||
+			ignore.some(
 				(item) => typeof item !== "string" || item.trim().length === 0,
 			)
 		)
@@ -201,25 +208,80 @@ async function readConfig(
 				"CONFIG_INVALID",
 				"ignore must be an array of non-empty strings",
 			);
-		config.ignore = record.ignore;
+		config.ignore = ignore;
 	}
-	if ("maxDepth" in record) {
+	const maxDepth = record.maxDepth ?? record.max_depth;
+	if (maxDepth !== undefined) {
 		if (
-			typeof record.maxDepth !== "number" ||
-			!Number.isFinite(record.maxDepth) ||
-			!Number.isInteger(record.maxDepth) ||
-			record.maxDepth < 0
+			typeof maxDepth !== "number" ||
+			!Number.isFinite(maxDepth) ||
+			!Number.isInteger(maxDepth) ||
+			maxDepth < 0
 		)
 			throw new ManifestConfigurationError(
 				"CONFIG_INVALID",
 				"maxDepth must be a finite non-negative integer",
 			);
-		config.maxDepth = record.maxDepth;
+		config.maxDepth = maxDepth;
+	}
+	if ("rules" in record) {
+		if (!Array.isArray(record.rules))
+			throw new ManifestConfigurationError(
+				"CONFIG_INVALID",
+				"rules must be an array",
+			);
+		config.rules = record.rules.flatMap((item) => {
+			if (!item || typeof item !== "object") return [];
+			const rule = item as Record<string, unknown>;
+			const strategy = rule.strategy;
+			if (
+				typeof rule.manifest_path !== "string" ||
+				typeof strategy !== "string" ||
+				!["current-major", "next", "latest", "target-major"].includes(strategy)
+			)
+				throw new ManifestConfigurationError(
+					"CONFIG_INVALID",
+					"each rule requires manifest_path and a valid strategy",
+				);
+			const packages = rule.packages;
+			if (
+				packages !== undefined &&
+				(!Array.isArray(packages) ||
+					packages.some((item) => typeof item !== "string"))
+			)
+				throw new ManifestConfigurationError(
+					"CONFIG_INVALID",
+					"rule packages must be an array of strings",
+				);
+			const targetMajor = rule.target_major;
+			if (
+				targetMajor !== undefined &&
+				(typeof targetMajor !== "number" ||
+					!Number.isInteger(targetMajor) ||
+					targetMajor < 0)
+			)
+				throw new ManifestConfigurationError(
+					"CONFIG_INVALID",
+					"rule target_major must be a non-negative integer",
+				);
+			return [
+				{
+					manifestPath: rule.manifest_path,
+					packages: packages as string[] | undefined,
+					strategy: strategy as UpdateStrategy,
+					targetMajor: targetMajor as number | undefined,
+				},
+			];
+		});
 	}
 	const warnings: string[] = [];
 	const configuredPaths = overrides.manifestPaths ?? config.manifests;
-	if (configuredPaths) {
-		for (const relativePath of configuredPaths) {
+	const pathsToValidate = [
+		...(configuredPaths ?? []),
+		...(config.rules ?? []).map((rule) => rule.manifestPath),
+	];
+	if (pathsToValidate.length) {
+		for (const relativePath of pathsToValidate) {
 			if (path.isAbsolute(relativePath)) {
 				throw new ManifestConfigurationError(
 					"CONFIG_PATH_TRAVERSAL",
@@ -248,6 +310,17 @@ async function readConfig(
 		}
 	}
 	return { config, configPath, configContent: content, warnings };
+}
+
+export async function readRepositoryConfig(
+	projectRoot: string,
+): Promise<{ rules?: UpdateRule[] }> {
+	return (
+		await readConfig(projectRoot, {
+			projectPath: projectRoot,
+			ignorePatterns: [],
+		})
+	).config;
 }
 
 function parseGitPath(line: string): { status: string; file: string } | null {
@@ -305,12 +378,7 @@ async function gitState(root: string): Promise<GitState> {
 		.filter((item): item is { status: string; file: string } => item !== null);
 	const relevant = records.filter(({ status, file }) => {
 		const name = path.basename(file);
-		if (
-			name === "dependagent.json" ||
-			name === ".dependagent.json" ||
-			name === ".gitignore"
-		)
-			return true;
+		if (name === ".gitignore" || name === "config.toml") return true;
 		if (!MANIFEST_NAMES.has(name)) return false;
 		return /[?DAR!]/.test(status);
 	});
