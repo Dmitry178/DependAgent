@@ -1,10 +1,9 @@
 {
-	"name": "dependagent",
-	"version": "0.2.1",
+	"name": "depagent",
+	"version": "0.2.3",
 	"description": "A local dependency update CLI and MCP server for polyglot repositories.",
 	"type": "module",
 	"bin": {
-		"dependagent": "dist/index.js",
 		"depagent": "dist/index.js"
 	},
 	"files": [
@@ -25,6 +24,7 @@
 		"@modelcontextprotocol/sdk": "^1.32.2",
 		"commander": "^15.1.0",
 		"semver": "^7.8.6",
+		"smol-toml": "^1.9.1",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
