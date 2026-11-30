@@ -5,6 +5,20 @@ export type RegistryFetcher = (
 	init?: RequestInit,
 ) => Promise<Response>;
 
+export class RegistryRequestError extends Error {
+	readonly url: string;
+	readonly status?: number;
+
+	constructor(url: string, message: string, status?: number) {
+		super(
+			`Registry request failed${status ? ` with HTTP ${status}` : ""} at ${url}: ${message}`,
+		);
+		this.name = "RegistryRequestError";
+		this.url = url;
+		this.status = status;
+	}
+}
+
 function normalizePackageName(
 	ecosystem: Ecosystem,
 	packageName: string,
@@ -24,6 +38,7 @@ function encodePackageName(ecosystem: Ecosystem, packageName: string): string {
 
 export class RegistryService {
 	private readonly cache = new Map<string, Promise<string>>();
+	private readonly versionsCache = new Map<string, Promise<string[]>>();
 
 	constructor(
 		private readonly timeoutMs = 10000,
@@ -39,21 +54,96 @@ export class RegistryService {
 		return request;
 	}
 
+	getVersions(ecosystem: Ecosystem, packageName: string): Promise<string[]> {
+		const key = `${ecosystem}:${normalizePackageName(ecosystem, packageName)}`;
+		const cached = this.versionsCache.get(key);
+		if (cached) return cached;
+		const request = this.fetchVersions(ecosystem, packageName);
+		this.versionsCache.set(key, request);
+		return request;
+	}
+
 	private async requestJson(url: string): Promise<unknown> {
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 		try {
-			const response = await this.fetcher(url, {
-				signal: controller.signal,
-				headers: { accept: "application/json" },
-			});
-			if (!response.ok) {
-				const suffix = response.status === 429 ? " rate limit exceeded" : "";
-				throw new Error(
-					`Registry request failed with HTTP ${response.status}${suffix}`,
+			let response: Response;
+			try {
+				response = await this.fetcher(url, {
+					signal: controller.signal,
+					headers: {
+						accept: "application/json",
+						"user-agent": "dependagent",
+					},
+				});
+			} catch (error) {
+				throw new RegistryRequestError(
+					url,
+					error instanceof Error ? error.message : String(error),
 				);
 			}
-			return await response.json();
+			if (!response.ok) {
+				throw new RegistryRequestError(
+					url,
+					response.status === 429
+						? "rate limit exceeded"
+						: response.statusText || "HTTP error",
+					response.status,
+				);
+			}
+			try {
+				return await response.json();
+			} catch (error) {
+				throw new RegistryRequestError(
+					url,
+					`invalid JSON response: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	private async requestText(url: string): Promise<string> {
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+		try {
+			let response: Response;
+			try {
+				response = await this.fetcher(url, {
+					signal: controller.signal,
+					headers: {
+						accept: "text/plain, application/json",
+						"user-agent": "dependagent",
+					},
+				});
+			} catch (error) {
+				throw new RegistryRequestError(
+					url,
+					error instanceof Error ? error.message : String(error),
+				);
+			}
+			if (!response.ok) {
+				throw new RegistryRequestError(
+					url,
+					response.status === 429
+						? "rate limit exceeded"
+						: response.statusText || "HTTP error",
+					response.status,
+				);
+			}
+			try {
+				return await response.text();
+			} catch (error) {
+				throw new RegistryRequestError(
+					url,
+					`invalid text response: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 		} finally {
 			clearTimeout(timer);
 		}
@@ -64,35 +154,69 @@ export class RegistryService {
 		packageName: string,
 	): Promise<string> {
 		if (ecosystem === "npm") {
-			const data = (await this.requestJson(
-				`https://registry.npmjs.org/${encodePackageName("npm", packageName)}/latest`,
-			)) as { version?: string };
+			const url = `https://registry.npmjs.org/${encodePackageName("npm", packageName)}/latest`;
+			const data = (await this.requestJson(url)) as { version?: string };
 			if (!data.version)
-				throw new Error(`No npm version found for ${packageName}`);
+				throw new Error(`No npm version found for ${packageName} at ${url}`);
 			return data.version;
+		}
+		if (ecosystem === "pypi") {
+			const url = `https://pypi.org/pypi/${encodePackageName("pypi", packageName)}/json`;
+			const data = (await this.requestJson(url)) as {
+				info?: { version?: string };
+			};
+			if (!data.info?.version)
+				throw new Error(`No PyPI version found for ${packageName} at ${url}`);
+			return data.info.version;
+		}
+		if (ecosystem === "crates") {
+			const url = `https://crates.io/api/v1/crates/${encodePackageName("crates", packageName)}`;
+			const data = (await this.requestJson(url)) as {
+				crate?: { max_version?: string };
+			};
+			if (!data.crate?.max_version)
+				throw new Error(
+					`No crates.io version found for ${packageName} at ${url}`,
+				);
+			return data.crate.max_version;
+		}
+		const url = `https://proxy.golang.org/${encodePackageName("go", packageName)}/@latest`;
+		const data = (await this.requestJson(url)) as { Version?: string };
+		if (!data.Version)
+			throw new Error(`No Go version found for ${packageName} at ${url}`);
+		return data.Version;
+	}
+
+	private async fetchVersions(
+		ecosystem: Ecosystem,
+		packageName: string,
+	): Promise<string[]> {
+		if (ecosystem === "npm") {
+			const data = (await this.requestJson(
+				`https://registry.npmjs.org/${encodePackageName("npm", packageName)}`,
+			)) as { versions?: Record<string, unknown> };
+			return Object.keys(data.versions ?? {});
 		}
 		if (ecosystem === "pypi") {
 			const data = (await this.requestJson(
 				`https://pypi.org/pypi/${encodePackageName("pypi", packageName)}/json`,
-			)) as { info?: { version?: string } };
-			if (!data.info?.version)
-				throw new Error(`No PyPI version found for ${packageName}`);
-			return data.info.version;
+			)) as { info?: { releases?: Record<string, unknown> } };
+			return Object.keys(data.info?.releases ?? {});
 		}
 		if (ecosystem === "crates") {
 			const data = (await this.requestJson(
 				`https://crates.io/api/v1/crates/${encodePackageName("crates", packageName)}`,
-			)) as { crate?: { max_version?: string } };
-			if (!data.crate?.max_version)
-				throw new Error(`No crates.io version found for ${packageName}`);
-			return data.crate.max_version;
+			)) as {
+				versions?: Array<{ num?: string; yanked?: boolean }>;
+			};
+			return (data.versions ?? [])
+				.filter((version) => version.yanked !== true && version.num)
+				.map((version) => version.num as string);
 		}
-		const data = (await this.requestJson(
-			`https://proxy.golang.org/${encodePackageName("go", packageName)}/@latest`,
-		)) as { Version?: string };
-		if (!data.Version)
-			throw new Error(`No Go version found for ${packageName}`);
-		return data.Version;
+		const data = await this.requestText(
+			`https://proxy.golang.org/${encodePackageName("go", packageName)}/@v/list`,
+		);
+		return data.split(/\r?\n/).filter(Boolean);
 	}
 }
 
