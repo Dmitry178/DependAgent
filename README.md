@@ -1,25 +1,237 @@
 # DependAgent
 
-DependAgent is a local CLI utility and MCP server for checking and safely updating dependency versions in single projects and polyglot monorepositories. It is a local, AI-agent-friendly alternative to Dependabot.
+DependAgent is a local CLI and MCP server for checking and updating
+dependencies in polyglot repositories. It runs on the user's machine: there
+is no hosted service, web interface, or database.
 
-## Status
+Supported manifests:
 
-The project provides a local dependency check and update CLI and MCP server for:
-
-- JavaScript and TypeScript through `package.json` and the npm registry
-- Python through `pyproject.toml` and the PyPI JSON API
-- Go through `go.mod` and `proxy.golang.org`
-- Rust through `Cargo.toml` and the crates.io API
+| Manifest | Ecosystem | Registry |
+| --- | --- | --- |
+| `package.json` | npm | npm Registry |
+| `pyproject.toml` | Python | PyPI |
+| `go.mod` | Go | Go module proxy |
+| `Cargo.toml` | Rust | crates.io |
 
 ## Requirements
 
 - Node.js 22 or newer
-- The native package manager is optional for dependency checks, but required for lockfile synchronization
+- Network access to the relevant registry for checks and updates
+- The native package manager is optional for checks, but required when
+  lockfile synchronization is enabled during an update
 
-## Build and install locally
+## Quick start
 
-DependAgent requires Node.js 22 or newer. Build and verify the project from the
-repository root:
+Run DependAgent from a published package:
+
+```bash
+npx --package dependagent depagent check
+npx --package dependagent depagent update
+```
+
+The commands use the current directory by default. A path can be supplied:
+
+```bash
+depagent check ./my-project
+depagent check ./my-project --json
+depagent update --path services/api
+```
+
+`check` only reads files. `update` changes non-pinned dependencies within
+their current major version and synchronizes the lockfile when possible.
+
+The project and npm package are named `dependagent`. The recommended short
+command is `depagent`; the original `dependagent` command remains available as
+a compatibility alias:
+
+```bash
+depagent check
+dependagent check
+```
+
+Preview changes without writing:
+
+```bash
+npx --package dependagent depagent update --dry-run
+```
+
+Update selected packages or one manifest:
+
+```bash
+npx --package dependagent depagent update typescript zod
+npx --package dependagent depagent update --manifest apps/web/package.json
+```
+
+## CLI
+
+### Check for updates
+
+```text
+depagent check [path]
+```
+
+Useful options:
+
+```text
+--json                 Print structured JSON
+--all                  Include manifests without available updates
+--depth <number>       Maximum discovery depth (default: 5)
+--ignore <glob>        Ignore a path; can be repeated
+--no-cache             Refresh manifest discovery
+```
+
+The command can also be omitted: `depagent` is an alias for `check`.
+The exit code is `3` when updates are available, `2` when no supported
+manifests are found, and `0` when the check completes without updates.
+
+### Example result
+
+In a monorepository, results are grouped by the relative path of each
+manifest. Regular updates, major updates, and pinned dependencies are shown
+separately in the same report:
+
+```text
+Dependency manifests:
+- apps/mobile/package.json
+  - react: 18.3.1 -> 18.4.0
+  - typescript: 5.6.3 -> 6.0.1 [major]
+- services/api/pyproject.toml
+  - httpx: 0.27.2 -> 0.28.1
+  - pydantic: 2.8.2 -> 2.10.4
+- services/worker/go.mod
+  - golang.org/x/sync: v0.8.0 -> v0.10.0 [major]
+- tools/desktop/Cargo.toml
+  - serde: 1.0.210 -> 1.0.215 [pinned - skipped]
+
+Warnings:
+- Could not check npm package "example-package": request timed out
+```
+
+The MCP tools return the same information as structured data. A response is
+organized around the operation and its manifest-scoped reports:
+
+```json
+{
+  "projectPath": "/path/to/project",
+  "discoveredManifests": 4,
+  "manifests": [
+    {
+      "path": "apps/mobile/package.json",
+      "ecosystem": "npm",
+      "minor": [
+        {
+          "packageName": "react",
+          "currentVersion": "18.3.1",
+          "latestVersion": "18.4.0"
+        }
+      ],
+      "major": [],
+      "pinned": []
+    }
+  ],
+  "changes": [],
+  "warnings": []
+}
+```
+
+### Update dependencies
+
+```text
+depagent update [packages...]
+```
+
+Useful options:
+
+```text
+--major                       Allow major updates
+--major-strategy <next|latest> Choose a strategy for multi-major updates
+--path <dir>                  Limit discovery to a directory
+--manifest <file>             Limit the operation to one manifest
+--dry-run                     Show changes without writing
+--no-sync                     Skip lockfile synchronization
+--depth <number>              Maximum discovery depth
+--ignore <glob>               Ignore a path; can be repeated
+--no-cache                    Refresh manifest discovery
+```
+
+## Discovery and configuration
+
+DependAgent recursively finds supported manifests, applies the root
+`.gitignore`, skips common generated/vendor directories, and groups results by
+relative manifest path. It also understands npm, pnpm, and Cargo workspaces.
+
+Repository-specific discovery settings can be placed in
+`dependagent.json` or `.dependagent.json`:
+
+```json
+{
+  "manifests": ["apps/web/package.json"],
+  "ignore": ["examples/**"],
+  "maxDepth": 5
+}
+```
+
+Command and tool options take precedence over repository configuration.
+Manifest paths must be relative to the project and remain inside it.
+
+The discovery cache is only an optimization. Use `--no-cache` or MCP's
+`refreshCache: true` when a fresh scan is needed.
+
+## Safety model
+
+- Pinned versions are reported but never changed automatically.
+- The default update mode never crosses a major version.
+- Major updates require `--major` in the CLI.
+- The MCP major-update tool requires explicit `confirmMajor: true`.
+- Multi-major updates require either `next` (the next available major line) or
+  `latest` (directly to the latest version).
+- `check` and `--dry-run` do not write manifests or lockfiles.
+- Lockfile failures are returned as warnings and do not undo a successful
+  manifest update.
+
+For Go modules, different `0.x` minor lines are treated as major-risk
+updates:
+
+```text
+v0.38.0 -> v0.38.5  # regular update
+v0.38.0 -> v0.39.4  # major-risk update
+```
+
+## MCP
+
+Start the MCP server over stdio:
+
+```bash
+depagent mcp
+```
+
+The server exposes:
+
+- `check_dependencies` – inspect dependencies without changing files;
+- `update_minor_dependencies` – apply non-pinned updates within the current
+  major version;
+- `update_major_dependencies` – preview and, after confirmation, apply major
+  updates.
+
+The simplest client configuration is:
+
+```json
+{
+  "mcpServers": {
+    "dependagent": {
+      "command": "npx",
+      "args": ["-y", "--package", "dependagent", "depagent", "mcp"]
+    }
+  }
+}
+```
+
+For a local checkout, build the project and replace the command with
+`node /absolute/path/to/dependagent/dist/index.js`, keeping `mcp` as the
+argument. Other MCP clients use the same command and argument fields in their
+configuration.
+
+## Development
 
 ```bash
 npm ci
@@ -29,204 +241,22 @@ npm test
 npm run build
 ```
 
-Install the current checkout globally with a symlink during development:
+The compiled executable is written to `dist/index.js`. To use the current
+checkout as a global command:
 
 ```bash
 npm link
-dependagent --version
+depagent --version
 ```
-
-Alternatively, install a regular global copy:
-
-```bash
-npm install -g .
-dependagent --version
-```
-
-The build output is written to `dist/`. The `build` script cleans stale output
-before compiling, so the published package contains only the current build.
-
-## Quick start
-
-After a published release:
-
-```bash
-npx dependagent check
-npx dependagent check ./my-project --json
-npx dependagent check ./my-project --no-cache
-npx dependagent update
-npx dependagent update --major typescript
-npx dependagent update --major --major-strategy next typescript
-```
-
-## Monorepositories
-
-DependAgent recursively discovers supported manifests, groups results by relative manifest path, respects `.gitignore`, skips common generated and vendor directories, and deduplicates registry requests within one run.
-
-```bash
-npx dependagent check . --depth 5 --ignore "examples/**"
-npx dependagent check . --no-cache
-npx dependagent update --path services/api --no-sync
-npx dependagent update --manifest apps/web/package.json --dry-run
-```
-
-## MCP configuration
-
-DependAgent exposes an MCP server over stdio. After local installation, use
-the `dependagent mcp` command. If the global command is not visible to an MCP
-client, replace it with `node /absolute/path/to/dependagent/dist/index.js`.
-
-### Claude Code
-
-Add the server to the current project:
-
-```bash
-claude mcp add --transport stdio dependagent -- dependagent mcp
-```
-
-Use `--scope user` instead of the default local scope to make it available
-across projects:
-
-```bash
-claude mcp add --scope user --transport stdio dependagent -- dependagent mcp
-```
-
-Verify the connection:
-
-```bash
-claude mcp list
-claude mcp get dependagent
-```
-
-### Codex
-
-Add this entry to `~/.codex/config.toml`, or to
-`.codex/config.toml` for a trusted project:
-
-```toml
-[mcp_servers.dependagent]
-command = "dependagent"
-args = ["mcp"]
-```
-
-Codex can also add the same server from the command line:
-
-```bash
-codex mcp add dependagent -- dependagent mcp
-```
-
-### Cursor
-
-Create or update `.cursor/mcp.json`:
-
-```json
-{
-	"mcpServers": {
-		"dependagent": {
-			"command": "dependagent",
-			"args": ["mcp"]
-		}
-	}
-}
-```
-
-### OpenCode
-
-Add DependAgent to `opencode.json` or `opencode.jsonc` using the OpenCode V2
-configuration format:
-
-```jsonc
-{
-	"$schema": "https://opencode.ai/config.json",
-	"mcp": {
-		"servers": {
-			"dependagent": {
-				"type": "local",
-				"command": ["dependagent", "mcp"]
-			}
-		}
-	}
-}
-```
-
-Or add it globally:
-
-```bash
-opencode mcp add dependagent --global -- dependagent mcp
-opencode mcp list
-```
-
-OpenCode reloads MCP configuration changes automatically.
-
-### Windsurf
-
-Add this entry to the Windsurf MCP configuration file, usually
-`~/.codeium/windsurf/mcp_config.json`:
-
-```json
-{
-	"mcpServers": {
-		"dependagent": {
-			"command": "dependagent",
-			"args": ["mcp"]
-		}
-	}
-}
-```
-
-Restart or reload Windsurf after changing the MCP configuration.
-
-### Using the published package without global installation
-
-Every client can launch the published package through `npx` instead:
-
-```json
-{
-	"command": "npx",
-	"args": ["-y", "dependagent", "mcp"]
-}
-```
-
-## Safety model
-
-Pinned versions are never changed automatically. Minor updates stay within the current major version. Major updates require explicit opt-in through `--major` or the major-update MCP tool. The MCP major-update tool requires a second call with `confirmMajor: true` after the agent warns the user about possible breaking changes. Lockfile failures produce warnings while preserving successful manifest changes.
-
-### Go zero-major version policy
-
-For Go modules, changes between different `0.x` minor-version lines are
-treated as major-risk updates because they may contain breaking changes:
-
-```text
-v0.38.0 -> v0.38.5  # minor/patch update
-v0.38.0 -> v0.39.4  # major-risk update
-v0.38.0 -> v0.59.0  # major-risk update
-```
-
-These updates are reported by `check` and are not applied by the default
-minor-update operation. Use the major-update flow with an explicit strategy:
-
-```bash
-dependagent update --major --major-strategy next
-dependagent update --major --major-strategy latest
-```
-
-CLI output lists manifests with available updates by default. The `check`
-command supports `--all` when a complete manifest inventory is needed.
-Registry failures are reported separately
-with the ecosystem, package name, complete request URL, HTTP status when
-available, and the underlying network or response error. MCP responses expose
-the same details in their `warnings` field; pass `includeAll: true` for all
-manifests.
 
 ## Documentation
 
-- [Product requirements](PRD.md)
 - [Architecture](ARCHITECTURE.md)
-- [Roadmap](ROADMAP.md)
 - [CLI specification](docs/cli-spec.md)
 - [MCP specification](docs/mcp-spec.md)
-- [Implementation plan](docs/implementation.md)
 - [Adding ecosystems](docs/adding-ecosystems.md)
+- [Product requirements](PRD.md)
+- [Roadmap](ROADMAP.md)
 
 ## License
 
