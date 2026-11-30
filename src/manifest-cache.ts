@@ -102,7 +102,7 @@ function ecosystemForManifest(filePath: string): Ecosystem | null {
 }
 
 function cacheDirectory(): string {
-	const override = process.env.DEPENDAGENT_CACHE_DIR;
+	const override = process.env.DEPAGENT_CACHE_DIR;
 	if (override) return override;
 	if (process.platform === "win32")
 		return path.join(

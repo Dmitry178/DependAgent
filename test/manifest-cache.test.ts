@@ -12,8 +12,8 @@ describe("manifest discovery cache", () => {
 	it("discovers manifests and reuses an external cache", async () => {
 		const root = await project("dependagent-cache-");
 		const cache = await project("dependagent-cache-store-");
-		const previous = process.env.DEPENDAGENT_CACHE_DIR;
-		process.env.DEPENDAGENT_CACHE_DIR = cache;
+		const previous = process.env.DEPAGENT_CACHE_DIR;
+		process.env.DEPAGENT_CACHE_DIR = cache;
 		try {
 			await fs.mkdir(path.join(root, "packages", "app"), { recursive: true });
 			await fs.writeFile(
@@ -35,8 +35,8 @@ describe("manifest discovery cache", () => {
 			expect(second.manifests).toEqual(first.manifests);
 			expect((await fs.readdir(cache)).length).toBe(1);
 		} finally {
-			if (previous === undefined) delete process.env.DEPENDAGENT_CACHE_DIR;
-			else process.env.DEPENDAGENT_CACHE_DIR = previous;
+			if (previous === undefined) delete process.env.DEPAGENT_CACHE_DIR;
+			else process.env.DEPAGENT_CACHE_DIR = previous;
 		}
 	});
 
