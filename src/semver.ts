@@ -5,6 +5,7 @@ import type {
 	MajorStrategy,
 	MajorUpdatePath,
 	UpdateKind,
+	UpdateStrategy,
 } from "./types.js";
 
 export function extractVersion(value: string): string | null {
@@ -127,7 +128,9 @@ export function selectMajorVersion(
 		.map((version) => {
 			const extracted = extractVersion(version);
 			const parsed = extracted ? semver.valid(extracted) : null;
-			return parsed ? { original: version, parsed } : null;
+			return parsed && semver.prerelease(parsed) === null
+				? { original: version, parsed }
+				: null;
 		})
 		.filter(
 			(candidate): candidate is { original: string; parsed: string } =>
@@ -141,4 +144,70 @@ export function selectMajorVersion(
 		.sort((left, right) => semver.rcompare(left.parsed, right.parsed));
 	const selected = candidates[0];
 	return selected ? { version: selected.original, path: "stepped" } : null;
+}
+
+export function selectVersionForStrategy(
+	current: string,
+	latest: string,
+	versions: string[],
+	strategy: UpdateStrategy,
+	targetMajor?: number,
+	ecosystem?: Ecosystem,
+): MajorVersionSelection | null {
+	const currentVersion = extractVersion(current);
+	const latestVersion = extractVersion(latest);
+	if (
+		!currentVersion ||
+		!latestVersion ||
+		!semver.valid(currentVersion) ||
+		!semver.valid(latestVersion)
+	)
+		return null;
+	if (strategy === "latest") return { version: latest, path: "direct" };
+	if (strategy === "next")
+		return selectMajorVersion(current, latest, versions, "next", ecosystem);
+	if (strategy === "target-major" && targetMajor === undefined) return null;
+
+	const goZeroMajor = ecosystem === "go" && semver.major(currentVersion) === 0;
+	const currentLine = goZeroMajor
+		? semver.minor(currentVersion)
+		: semver.major(currentVersion);
+	const desiredLine = strategy === "target-major" ? targetMajor : currentLine;
+	if (desiredLine === undefined) return null;
+	const candidates = versions
+		.map((version) => {
+			const extracted = extractVersion(version);
+			const parsed = extracted ? semver.valid(extracted) : null;
+			return parsed && semver.prerelease(parsed) === null
+				? { original: version, parsed }
+				: null;
+		})
+		.filter(
+			(candidate): candidate is { original: string; parsed: string } =>
+				candidate !== null &&
+				(goZeroMajor && strategy === "current-major"
+					? semver.major(candidate.parsed) === 0 &&
+						semver.minor(candidate.parsed) === desiredLine
+					: semver.major(candidate.parsed) === desiredLine) &&
+				semver.gt(candidate.parsed, currentVersion),
+		)
+		.sort((left, right) => semver.rcompare(left.parsed, right.parsed));
+	const selected = candidates[0];
+	if (!selected) {
+		const currentLineMatches =
+			strategy === "current-major" ||
+			(strategy === "target-major" &&
+				targetMajor ===
+					(ecosystem === "go" && semver.major(currentVersion) === 0
+						? semver.minor(currentVersion)
+						: semver.major(currentVersion)));
+		return currentLineMatches ? { version: current, path: "direct" } : null;
+	}
+	return {
+		version: selected.original,
+		path:
+			semver.major(selected.parsed) === semver.major(currentVersion)
+				? "direct"
+				: "stepped",
+	};
 }
