@@ -20,11 +20,11 @@ Input:
 
 ```json
 {
-  "projectPath": "string, optional",
-  "maxDepth": "number, optional",
-  "ignorePatterns": ["string, optional"],
-  "manifestPaths": ["string, optional"],
-  "refreshCache": "boolean, optional"
+	"projectPath": "string, optional",
+	"maxDepth": "number, optional",
+	"ignorePatterns": ["string, optional"],
+	"manifestPaths": ["string, optional"],
+	"refreshCache": "boolean, optional"
 }
 ```
 
@@ -38,55 +38,87 @@ Input:
 
 ```json
 {
-  "projectPath": "string, optional",
-  "manifestPaths": ["string, optional"],
-  "packages": ["string, optional"],
-  "syncLockfile": "boolean, default true",
-  "maxDepth": "number, optional",
-  "ignorePatterns": ["string, optional"],
-  "refreshCache": "boolean, optional"
+	"projectPath": "string, optional",
+	"manifestPaths": ["string, optional"],
+	"packages": ["string, optional"],
+	"syncLockfile": "boolean, default true",
+	"maxDepth": "number, optional",
+	"ignorePatterns": ["string, optional"],
+	"refreshCache": "boolean, optional",
+	"includeAll": "boolean, optional"
 }
 ```
 
 ## `update_major_dependencies`
 
-Purpose: explicitly update non-pinned dependencies across major versions. The response must warn that breaking changes may occur.
+Purpose: explicitly update non-pinned dependencies across major versions. The tool must first warn that breaking changes may occur and require explicit user confirmation before mutation.
 
 Input:
 
 ```json
 {
-  "projectPath": "string, optional",
-  "manifestPaths": ["string, optional"],
-  "packages": ["string, optional"],
-  "syncLockfile": "boolean, default true",
-  "maxDepth": "number, optional",
-  "ignorePatterns": ["string, optional"],
-  "refreshCache": "boolean, optional"
+	"projectPath": "string, optional",
+	"manifestPaths": ["string, optional"],
+	"packages": ["string, optional"],
+	"syncLockfile": "boolean, default true",
+	"maxDepth": "number, optional",
+	"ignorePatterns": ["string, optional"],
+	"refreshCache": "boolean, optional",
+	"includeAll": "boolean, optional",
+	"confirmMajor": "boolean, required for execution",
+	"majorStrategy": "\"next\" | \"latest\", required when the major gap is greater than one"
 }
 ```
+
+`update_major_dependencies` is confirmation-gated. If `confirmMajor` is not
+`true`, the tool performs no mutation and returns
+`MAJOR_CONFIRMATION_REQUIRED` with a warning about possible breaking changes.
+The agent must ask the user whether to continue and call the tool again with
+`confirmMajor: true`.
+
+The confirmation response includes a major update preview with each affected
+manifest, package, current version, latest version, major gap, and available
+strategies.
+
+When the latest major version is more than one major ahead, the agent must also
+choose `majorStrategy`:
+
+- `next` selects the highest available version from the next major line;
+- `latest` selects the registry's latest version.
+
+The response identifies stepped updates with `majorPath: "stepped"` and direct
+updates with `majorPath: "direct"`.
 
 ## Result shape
 
 ```json
 {
-  "projectPath": "string",
-  "discoveredManifests": "number",
-  "manifests": [
-    {
-      "path": "string",
-      "ecosystem": "npm | pypi | go | crates",
-      "minor": [],
-      "major": [],
-      "pinned": []
-    }
-  ],
-  "changes": [],
-  "warnings": []
+	"projectPath": "string",
+	"discoveredManifests": "number",
+	"manifests": [
+		{
+			"path": "string",
+			"ecosystem": "npm | pypi | go | crates",
+			"minor": [],
+			"major": [],
+			"pinned": []
+		}
+	],
+	"changes": [],
+	"warnings": []
 }
 ```
 
 Each dependency item includes its package name, current range, latest version, and classification. Update responses additionally include changed files, skipped items, and lockfile warnings.
+
+Major update items may include `majorGap` and `availableStrategies`. Applied
+major updates include `majorPath` with either `direct` or `stepped`.
+
+By default, operation results contain only manifests with available updates.
+Pass `includeAll: true` to include every discovered manifest, including those
+without available updates. Registry failures are returned in `warnings` and
+include the ecosystem, package name, complete request URL, HTTP status when
+available, and the underlying network or response error.
 
 Minor updates keep the current major version. Major updates are potentially breaking and are never applied by the minor tool. Pinned dependencies are returned in `pinned` and are never modified. Registry failures and lockfile failures are returned in `warnings`.
 
