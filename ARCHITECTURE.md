@@ -21,24 +21,26 @@ manager to refresh a lockfile.
 ## Runtime structure
 
 ```text
-CLI (`depagent check|update`) ─┐
-                               ├─> DepAgent (`src/engine.ts`)
-MCP server (`depagent mcp`) ───┘            │
-                                            ├─ discover manifests
-                                            ├─ parse dependencies
-                                            ├─ query registries
-                                            ├─ classify and plan updates
-                                            ├─ write changed manifests
-                                            └─ optionally sync lockfiles
+CLI (`depagent init|index|check|update`) ─┐
+                                          ├─> DepAgent (`src/engine.ts`)
+MCP server (`depagent mcp`) ──────────────┘            │
+                                                       ├─ load .depagent/config.toml
+                                                       ├─ load or refresh index.json
+                                                       ├─ parse dependencies
+                                                       ├─ query registries
+                                                       ├─ classify and plan updates
+                                                       ├─ write changed manifests
+                                                       └─ optionally sync lockfiles
 ```
 
-Both interfaces call the same `DependAgent` class. The interface layer only
+Both interfaces call the same `DepAgent` class. The interface layer only
 parses input and formats the result:
 
 - `src/index.ts` is the executable entry point and starts the CLI.
-- `src/cli.ts` defines `check`, `update`, and `mcp` commands using Commander.
-- `src/mcp.ts` starts an MCP server over stdio and exposes three tools:
-  `check_dependencies`, `update_minor_dependencies`, and
+- `src/cli.ts` defines `init`, `index`, `check`, `update`, and `mcp` commands
+  using Commander.
+- `src/mcp.ts` starts an MCP server over stdio and exposes four tools:
+  `index_dependencies`, `check_dependencies`, `update_minor_dependencies`, and
   `update_major_dependencies`.
 - `src/engine.ts` coordinates the complete operation and returns an
   `OperationResult`.
@@ -46,23 +48,28 @@ parses input and formats the result:
 ## Main operation flow
 
 1. Resolve the project path. If none is supplied, use the current directory.
-2. Discover supported manifests, using repository configuration and the
-   discovery cache where possible.
-3. Select an adapter based on the manifest filename.
-4. Read and parse dependencies from that manifest.
-5. Query the corresponding registry for the latest version. Requests for
+2. Load `.depagent/config.toml` and the project-local
+   `.depagent/index.json`.
+3. For `init`, `index`, or an explicit MCP refresh, discover supported
+   manifests and update `index.json`. Otherwise use the saved manifest paths.
+4. Select an adapter based on the manifest filename.
+5. Read and parse dependencies from that manifest.
+6. Query the corresponding registry for available versions. Requests for
    dependencies in one manifest are made concurrently and cached during the
    operation.
-6. Classify available updates as `minor`, `major`, or `pinned`.
-7. Build a manifest-scoped report and a list of targeted replacements.
-8. For `check` or `update --dry-run`, return the report without writing.
-9. For a real update, replace only dependency version text. If enabled,
-   synchronize the relevant lockfile after the manifest has been written.
+7. Select and apply global or manifest/package-scoped update strategies.
+8. Classify available updates as `minor`, `major`, or `pinned`.
+9. Build a manifest-scoped report and a list of targeted replacements.
+10. For `check` or `update --dry-run`, return the report without writing.
+11. For a real update, replace only dependency version text. If enabled,
+    synchronize the relevant lockfile after the manifest has been written.
 
 ```text
-check  -> discover -> parse -> registry lookup -> report
+init   -> discover -> write config and index
+index  -> discover -> refresh index
+check  -> load index -> parse -> registry lookup -> report
 
-update -> discover -> parse -> registry lookup -> plan
+update -> load index -> parse -> registry lookup -> plan
                                       ├─ dry-run: report
                                       └─ write manifest
                                            └─ optional lockfile command
@@ -77,7 +84,7 @@ discovered paths are sorted.
 
 ### Engine and domain
 
-- `src/engine.ts` – `DependAgent.check()` and `DependAgent.update()`;
+- `src/engine.ts` – `DepAgent.check()` and `DepAgent.update()`;
   coordinates discovery, parsing, registry requests, planning, writes, and
   lockfile synchronization.
 - `src/types.ts` – shared types such as `DependencyRecord`,
@@ -85,8 +92,8 @@ discovered paths are sorted.
 - `src/planning.ts` – turns registry results into a report and planned
   replacements.
 - `src/semver.ts` – extracts versions, identifies pinned/range constraints,
-  classifies updates, preserves version prefixes, and chooses a major-update
-  strategy.
+  classifies updates, preserves version prefixes, and selects update
+  strategies.
 
 ### Manifest discovery and configuration
 
@@ -104,15 +111,23 @@ The repository configuration is stored in `.depagent/config.toml`:
 ```toml
 max_depth = 5
 ignore_patterns = ["examples/**"]
+
+[[rules]]
+manifest_path = "apps/web/package.json"
+packages = ["typescript"]
+strategy = "current-major"
 ```
 
 CLI/MCP options override configuration values. Manifest paths must be relative,
 stay inside the project, and use a supported manifest name.
 
-The cache is only an optimization. It has a ten-minute TTL and is invalidated
-when relevant scan options, Git state, manifest existence, or workspace-root
-timestamps change. `--no-cache` and `refreshCache: true` force a fresh scan.
-Cache read/write failures do not prevent a fresh discovery.
+The project index is authoritative for normal CLI and MCP operations. The
+`index_dependencies` MCP tool and `depagent index` refresh it after manifests
+are added or removed. The operating-system discovery cache remains an
+optimization for those refresh operations. It has a ten-minute TTL and is
+invalidated when relevant scan options, Git state, manifest existence, or
+workspace-root timestamps change. `--no-cache` and `refreshCache: true` force a
+fresh discovery. Cache read/write failures do not prevent a fresh discovery.
 
 ### Ecosystem adapters
 
@@ -179,6 +194,11 @@ undo a manifest change.
 - The normal update operation changes only dependencies within the current
   major line.
 - Major updates require `--major` in the CLI or the dedicated MCP tool.
+- `current-major`, `next`, `latest`, and `target-major` can be selected
+  globally or per manifest/package.
+- `current-major` never crosses the installed major line.
+- Manifest/package rules allow different targets in one monorepository
+  operation.
 - The MCP major-update tool first returns a preview and requires
   `confirmMajor: true` before changing files.
 - If an update spans more than one major line, the caller must choose
@@ -195,8 +215,9 @@ There is no application database. The main data sources are:
 
 - manifest and lockfile files in the target project;
 - in-memory registry request caches;
+- project-local configuration and manifest index under `.depagent/`;
 - a discovery cache outside the project, normally under the OS cache
-  directory (`DEPENDAGENT_CACHE_DIR` can override it).
+  directory (`DEPAGENT_CACHE_DIR` can override it).
 
 The central result shape is:
 
@@ -226,8 +247,8 @@ the operating system.
 ## Build, test, and distribution
 
 The project is a strict TypeScript ESM package targeting Node.js 22 or newer.
-The package exposes `dist/index.js` as the `dependagent` executable. It can be
-run from a checkout, installed with npm, or invoked with `npx`.
+The package exposes `dist/index.js` as the `depagent` executable. It can be
+run from a checkout, installed with npm, or invoked with `npx depagent`.
 
 The repository uses:
 
