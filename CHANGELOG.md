@@ -1,10 +1,10 @@
 # Changelog
 
-All notable changes to DependAgent are documented in this file.
+All notable changes to DepAgent are documented in this file.
 
 ## v0.1.0 Documentation and architecture
 
-- Defined the DependAgent product vision and scope.
+- Defined the DepAgent product vision and scope.
 - Created the Product Requirements Document.
 - Created the system architecture document with core, adapter, registry, workspace, lockfile, CLI, and MCP layers.
 - Created the implementation plan.
@@ -100,7 +100,7 @@ All notable changes to DependAgent are documented in this file.
 
 - Added an operating system manifest discovery cache outside project repositories.
 - Added atomic cache writes with silent fallback when cache storage is unavailable.
-- Added dependagent.json and .dependagent.json configuration support.
+- Added depagent.json and .depagent.json configuration support.
 - Added configuration validation, path traversal protection, and missing manifest warnings.
 - Added workspace topology caching with workspace root modification time checks.
 - Added cache invalidation for scan options, TTL, Git state, and manifest existence.
@@ -135,3 +135,21 @@ All notable changes to DependAgent are documented in this file.
 - Made every discovered manifest visible in human-readable output, including manifests with no updates.
 - Added registry diagnostics with ecosystem, package, request URL, HTTP status, and underlying network or response errors.
 - Kept manifest output compact by default; added `check --all` and MCP `includeAll: true` for full manifest listings.
+
+## v0.2.2 Per-target update strategies
+
+- Added `current-major` updates within the installed major line.
+- Added explicit `target-major` selection.
+- Added manifest/package-scoped MCP rules for mixed monorepository updates.
+- Added CLI `--strategy` and `--target-major` options.
+- Added `depagent init` and `.depagent/config.toml` project configuration.
+- Replaced legacy JSON project configuration files.
+- Added a version and command overview for the CLI without arguments.
+
+## v0.2.3 Persistent dependency index
+
+- Added `depagent index`.
+- Added `.depagent/index.json` for persisted dependency manifest discovery.
+- Made CLI `check` and `update` use the saved project index.
+- Added MCP `index_dependencies` and automatic first-use indexing.
+- Added MCP `refreshIndex` support for repositories with newly added manifests.
