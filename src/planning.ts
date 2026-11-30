@@ -5,12 +5,15 @@ import type {
 	ManifestReport,
 	PlannedChange,
 	UpdateRecord,
+	UpdateStrategy,
 } from "./types.js";
 
 export interface LatestDependency {
 	dependency: DependencyRecord;
 	latestVersion: string;
 	majorPath?: MajorUpdatePath;
+	strategy?: UpdateStrategy;
+	targetMajor?: number;
 }
 
 export interface ManifestUpdatePlan {
@@ -44,6 +47,8 @@ export function planManifestUpdates(
 			latestVersion: item.latestVersion,
 			kind,
 			majorPath: item.majorPath,
+			strategy: item.strategy,
+			targetMajor: item.targetMajor,
 		};
 		const gap =
 			kind === "major"
