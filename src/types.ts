@@ -2,7 +2,19 @@ export type Ecosystem = "npm" | "pypi" | "go" | "crates";
 export type ConstraintKind = "pinned" | "range";
 export type UpdateKind = "minor" | "major";
 export type MajorStrategy = "next" | "latest";
+export type UpdateStrategy =
+	| "current-major"
+	| "next"
+	| "latest"
+	| "target-major";
 export type MajorUpdatePath = "direct" | "stepped";
+
+export interface UpdateRule {
+	manifestPath: string;
+	packages?: string[];
+	strategy: UpdateStrategy;
+	targetMajor?: number;
+}
 
 export interface DependencyRecord {
 	manifestPath: string;
@@ -19,6 +31,8 @@ export interface UpdateRecord extends DependencyRecord {
 	majorPath?: MajorUpdatePath;
 	majorGap?: number;
 	availableStrategies?: MajorStrategy[];
+	strategy?: UpdateStrategy;
+	targetMajor?: number;
 }
 
 export interface PlannedChange {
