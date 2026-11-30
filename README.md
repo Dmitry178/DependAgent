@@ -1,17 +1,17 @@
-# DependAgent
+# DepAgent
 
-DependAgent is a local CLI and MCP server for checking and updating
+DepAgent is a local CLI and MCP server for checking and updating
 dependencies in polyglot repositories. It runs on the user's machine: there
 is no hosted service, web interface, or database.
 
 Supported manifests:
 
-| Manifest | Ecosystem | Registry |
-| --- | --- | --- |
-| `package.json` | npm | npm Registry |
-| `pyproject.toml` | Python | PyPI |
-| `go.mod` | Go | Go module proxy |
-| `Cargo.toml` | Rust | crates.io |
+| Manifest         | Ecosystem | Registry        |
+| ---------------- | --------- | --------------- |
+| `package.json`   | npm       | npm Registry    |
+| `pyproject.toml` | Python    | PyPI            |
+| `go.mod`         | Go        | Go module proxy |
+| `Cargo.toml`     | Rust      | crates.io       |
 
 ## Requirements
 
@@ -22,11 +22,11 @@ Supported manifests:
 
 ## Quick start
 
-Run DependAgent from a published package:
+Run DepAgent from a published package:
 
 ```bash
-npx --package dependagent depagent check
-npx --package dependagent depagent update
+npx depagent check
+npx depagent update
 ```
 
 The commands use the current directory by default. A path can be supplied:
@@ -40,29 +40,47 @@ depagent update --path services/api
 `check` only reads files. `update` changes non-pinned dependencies within
 their current major version and synchronizes the lockfile when possible.
 
-The project and npm package are named `dependagent`. The recommended short
-command is `depagent`; the original `dependagent` command remains available as
-a compatibility alias:
+The CLI command is `depagent`:
 
 ```bash
 depagent check
-dependagent check
 ```
 
 Preview changes without writing:
 
 ```bash
-npx --package dependagent depagent update --dry-run
+npx depagent update --dry-run
 ```
 
 Update selected packages or one manifest:
 
 ```bash
-npx --package dependagent depagent update typescript zod
-npx --package dependagent depagent update --manifest apps/web/package.json
+npx depagent update typescript zod
+npx depagent update --manifest apps/web/package.json
+npx depagent update --strategy current-major typescript
+npx depagent update --major --strategy target-major --target-major 6 typescript
 ```
 
 ## CLI
+
+Running `depagent` without arguments shows the version and available
+commands.
+
+Initialize the project before using the CLI check/update workflow:
+
+```bash
+depagent init
+```
+
+Refresh the saved dependency manifest index after adding or removing project
+files:
+
+```bash
+depagent index
+```
+
+Project settings are stored in `.depagent/config.toml`. The generated
+`.depagent/.gitignore` ignores the entire directory by default.
 
 ### Check for updates
 
@@ -80,7 +98,8 @@ Useful options:
 --no-cache             Refresh manifest discovery
 ```
 
-The command can also be omitted: `depagent` is an alias for `check`.
+`check` reads manifest paths from `.depagent/index.json`. Use `check --all` to
+include indexed manifests without available updates.
 The exit code is `3` when updates are available, `2` when no supported
 manifests are found, and `0` when the check completes without updates.
 
@@ -112,25 +131,25 @@ organized around the operation and its manifest-scoped reports:
 
 ```json
 {
-  "projectPath": "/path/to/project",
-  "discoveredManifests": 4,
-  "manifests": [
-    {
-      "path": "apps/mobile/package.json",
-      "ecosystem": "npm",
-      "minor": [
-        {
-          "packageName": "react",
-          "currentVersion": "18.3.1",
-          "latestVersion": "18.4.0"
-        }
-      ],
-      "major": [],
-      "pinned": []
-    }
-  ],
-  "changes": [],
-  "warnings": []
+	"projectPath": "/path/to/project",
+	"discoveredManifests": 4,
+	"manifests": [
+		{
+			"path": "apps/mobile/package.json",
+			"ecosystem": "npm",
+			"minor": [
+				{
+					"packageName": "react",
+					"currentVersion": "18.3.1",
+					"latestVersion": "18.4.0"
+				}
+			],
+			"major": [],
+			"pinned": []
+		}
+	],
+	"changes": [],
+	"warnings": []
 }
 ```
 
@@ -152,30 +171,35 @@ Useful options:
 --depth <number>              Maximum discovery depth
 --ignore <glob>               Ignore a path; can be repeated
 --no-cache                    Refresh manifest discovery
+--strategy <strategy>         current-major, next, latest, or target-major
+--target-major <number>       Target major line
 ```
 
 ## Discovery and configuration
 
-DependAgent recursively finds supported manifests, applies the root
+DepAgent recursively finds supported manifests, applies the root
 `.gitignore`, skips common generated/vendor directories, and groups results by
 relative manifest path. It also understands npm, pnpm, and Cargo workspaces.
 
-Repository-specific discovery settings can be placed in
-`dependagent.json` or `.dependagent.json`:
+Repository-specific settings are stored in `.depagent/config.toml` after
+running `depagent init`:
 
-```json
-{
-  "manifests": ["apps/web/package.json"],
-  "ignore": ["examples/**"],
-  "maxDepth": 5
-}
+```toml
+max_depth = 5
+ignore_patterns = ["examples/**"]
+
+[[rules]]
+manifest_path = "apps/web/package.json"
+packages = ["typescript"]
+strategy = "current-major"
 ```
 
 Command and tool options take precedence over repository configuration.
 Manifest paths must be relative to the project and remain inside it.
 
-The discovery cache is only an optimization. Use `--no-cache` or MCP's
-`refreshCache: true` when a fresh scan is needed.
+The project manifest index is stored in `.depagent/index.json`. Run
+`depagent index` or use MCP's `index_dependencies` tool after adding or
+removing dependency files. MCP also supports `refreshIndex: true`.
 
 ## Safety model
 
@@ -217,17 +241,17 @@ The simplest client configuration is:
 
 ```json
 {
-  "mcpServers": {
-    "dependagent": {
-      "command": "npx",
-      "args": ["-y", "--package", "dependagent", "depagent", "mcp"]
-    }
-  }
+	"mcpServers": {
+		"depagent": {
+			"command": "npx",
+			"args": ["-y", "depagent", "mcp"]
+		}
+	}
 }
 ```
 
 For a local checkout, build the project and replace the command with
-`node /absolute/path/to/dependagent/dist/index.js`, keeping `mcp` as the
+`node /absolute/path/to/depagent/dist/index.js`, keeping `mcp` as the
 argument. Other MCP clients use the same command and argument fields in their
 configuration.
 
@@ -260,4 +284,4 @@ depagent --version
 
 ## License
 
-DependAgent is distributed under the [MIT License](LICENSE.md).
+DepAgent is distributed under the [MIT License](LICENSE.md).
