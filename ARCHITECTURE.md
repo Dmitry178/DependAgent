@@ -1,102 +1,251 @@
-# DependAgent Architecture
+# DependAgent architecture
 
-## 1. Principles
+DependAgent is a local Node.js CLI and MCP server for checking and updating
+dependency versions. It is not a web application: there is no frontend,
+backend service, database, or hosted runtime.
 
-DependAgent uses a framework-independent core and Adapter/Strategy implementations for each ecosystem. The core never contains ecosystem-specific parsing or registry rules.
+The program runs in the user's process and works directly with a selected
+project directory. It reads manifest files, asks public package registries for
+versions, optionally changes manifest files, and can run a native package
+manager to refresh a lockfile.
 
-## 2. Logical components
+## Supported ecosystems
 
-### Core engine
+| Manifest | Ecosystem | Registry |
+| --- | --- | --- |
+| `package.json` | npm | `registry.npmjs.org` |
+| `pyproject.toml` | Python | `pypi.org` |
+| `go.mod` | Go | `proxy.golang.org` |
+| `Cargo.toml` | Rust | `crates.io` |
 
-Coordinates discovery, manifest parsing, registry lookup, update classification, filtering, mutation planning, and result aggregation.
-
-### Monorepo scanner
-
-Walks from `projectPath`, applies the maximum depth, built-in ignored directories, root `.gitignore`, and user ignore globs. It emits supported manifest paths with normalized relative paths.
-
-The default project path is `process.cwd()` and the default maximum depth is five levels. The scanner supports single-language repositories, polyglot monorepositories, and isolated nested services.
-
-### Workspace resolver
-
-Finds workspace roots for pnpm, npm/yarn workspaces, and Cargo workspaces. It associates a manifest with one lockfile synchronization scope and prevents duplicate runs.
-
-Workspace synchronization runs once from the root containing the workspace marker and shared lockfile. Independent Python and Go manifests use their own directory as the synchronization scope.
-
-### Ecosystem adapters
-
-Each adapter implements manifest detection, dependency extraction, constraint classification, latest-version lookup key creation, and format-preserving replacement.
-
-Initial adapters:
-
-- `PackageJsonAdapter`
-- `PyProjectAdapter`
-- `GoModAdapter`
-- `CargoTomlAdapter`
-
-### Registry clients
-
-Registry clients provide latest versions and metadata through a common interface. A session-scoped cache is keyed by ecosystem and normalized package name. Requests are concurrent, timeout-bound, and error-aware.
-
-The initial registry mapping is npm for package.json, PyPI JSON for pyproject.toml, proxy.golang.org for go.mod, and crates.io for Cargo.toml.
-
-### Lockfile runners
-
-Runners execute native package-manager commands in the correct workspace or manifest directory. Runner failures become warnings in both CLI and MCP results.
-
-The initial commands are npm install, uv lock, go mod tidy, and cargo update. A missing executable or non-zero exit must not remove a successful manifest update.
-
-### Interface layers
-
-- CLI parses arguments, invokes application services, and renders human or JSON output.
-- MCP exposes the same application services through stdio tools and structured schemas.
-
-## 3. Data flow
-
-```mermaid
-flowchart TD
-    A[CLI or MCP request] --> B[Application service]
-    B --> C[Monorepo scanner]
-    C --> D[Manifest adapter]
-    D --> E[Dependency records]
-    E --> F[Registry cache and clients]
-    F --> G[Version classifier]
-    G --> H[Manifest-scoped report]
-    H --> I{Update requested?}
-    I -- No --> J[Render result]
-    I -- Yes --> K[Update planner]
-    K --> L[Format-preserving writer]
-    L --> M[Workspace resolver]
-    M --> N[Lockfile runner]
-    N --> J
-```
-
-## 4. Core domain model
-
-The primary record is manifest-scoped:
+## Runtime structure
 
 ```text
-DependencyRecord {
-  manifestPath
-  ecosystem
-  packageName
-  currentRange
-  currentVersion
-  latestVersion
-  constraintKind
+CLI (`dependagent check|update`) ─┐
+                                  ├─> DependAgent (`src/engine.ts`)
+MCP server (`dependagent mcp`) ───┘            │
+                                               ├─ discover manifests
+                                               ├─ parse dependencies
+                                               ├─ query registries
+                                               ├─ classify and plan updates
+                                               ├─ write changed manifests
+                                               └─ optionally sync lockfiles
+```
+
+Both interfaces call the same `DependAgent` class. The interface layer only
+parses input and formats the result:
+
+- `src/index.ts` is the executable entry point and starts the CLI.
+- `src/cli.ts` defines `check`, `update`, and `mcp` commands using Commander.
+- `src/mcp.ts` starts an MCP server over stdio and exposes three tools:
+  `check_dependencies`, `update_minor_dependencies`, and
+  `update_major_dependencies`.
+- `src/engine.ts` coordinates the complete operation and returns an
+  `OperationResult`.
+
+## Main operation flow
+
+1. Resolve the project path. If none is supplied, use the current directory.
+2. Discover supported manifests, using repository configuration and the
+   discovery cache where possible.
+3. Select an adapter based on the manifest filename.
+4. Read and parse dependencies from that manifest.
+5. Query the corresponding registry for the latest version. Requests for
+   dependencies in one manifest are made concurrently and cached during the
+   operation.
+6. Classify available updates as `minor`, `major`, or `pinned`.
+7. Build a manifest-scoped report and a list of targeted replacements.
+8. For `check` or `update --dry-run`, return the report without writing.
+9. For a real update, replace only dependency version text. If enabled,
+   synchronize the relevant lockfile after the manifest has been written.
+
+```text
+check  -> discover -> parse -> registry lookup -> report
+
+update -> discover -> parse -> registry lookup -> plan
+                                      ├─ dry-run: report
+                                      └─ write manifest
+                                           └─ optional lockfile command
+```
+
+The engine processes manifests independently. A result contains relative
+manifest paths, so dependencies from different projects in a monorepository
+do not get mixed together. Reports and changes are deterministic because
+discovered paths are sorted.
+
+## Source modules
+
+### Engine and domain
+
+- `src/engine.ts` – `DependAgent.check()` and `DependAgent.update()`;
+  coordinates discovery, parsing, registry requests, planning, writes, and
+  lockfile synchronization.
+- `src/types.ts` – shared types such as `DependencyRecord`,
+  `ManifestReport`, and `OperationResult`.
+- `src/planning.ts` – turns registry results into a report and planned
+  replacements.
+- `src/semver.ts` – extracts versions, identifies pinned/range constraints,
+  classifies updates, preserves version prefixes, and chooses a major-update
+  strategy.
+
+### Manifest discovery and configuration
+
+- `src/discovery.ts` – recursive filesystem discovery of the four supported
+  manifest names. It respects `.gitignore`, custom ignore patterns, a maximum
+  depth, and a list of common generated/vendor directories.
+- `src/manifest-cache.ts` – loads `dependagent.json` or
+  `.dependagent.json`, resolves workspace information, and stores discovery
+  metadata in the operating-system cache directory.
+
+The repository configuration supports only:
+
+```json
+{
+  "manifests": ["apps/web/package.json"],
+  "ignore": ["examples/**"],
+  "maxDepth": 5
 }
 ```
 
-Reports contain `minor`, `major`, and `pinned` collections for each manifest. Paths are relative to `projectPath`.
+CLI/MCP options override configuration values. Manifest paths must be relative,
+stay inside the project, and use a supported manifest name.
 
-## 5. Safety invariants
+The cache is only an optimization. It has a ten-minute TTL and is invalidated
+when relevant scan options, Git state, manifest existence, or workspace-root
+timestamps change. `--no-cache` and `refreshCache: true` force a fresh scan.
+Cache read/write failures do not prevent a fresh discovery.
 
-1. Pinned dependencies are never mutated automatically.
-2. Minor updates never cross the current major version.
-3. Major updates require explicit opt-in.
-4. Dry-run never writes manifests or lockfiles.
-5. A failed lockfile command never erases a successful manifest mutation.
-6. A workspace lockfile is synchronized at most once per update operation.
+### Ecosystem adapters
 
-## 6. Extension model
+`src/adapters.ts` contains one adapter for each supported manifest:
 
-Adding an ecosystem requires a manifest adapter, registry client, lockfile strategy, fixtures, and registration in the adapter catalog. Core business logic and interface layers remain unchanged.
+- `PackageJsonAdapter` reads `dependencies`, `devDependencies`,
+  `peerDependencies`, and `optionalDependencies`.
+- `TomlAdapter("pypi")` reads Poetry dependencies and PEP 621
+  `project` requirements from `pyproject.toml`.
+- `GoModAdapter` reads versioned `require` entries from `go.mod`.
+- `TomlAdapter("crates")` reads Cargo `dependencies` and
+  `workspace.dependencies`.
+
+Each adapter implements the same small contract:
+
+```text
+canHandle(path) -> boolean
+parse(source, path) -> DependencyRecord[]
+replace(source, dependency, version) -> updated source
+```
+
+Adapters do not serialize complete manifest documents on update. They replace
+the matching version text, which preserves surrounding formatting, comments,
+and unrelated content as far as the format-specific replacement allows.
+
+### Registry access
+
+`src/registries.ts` contains `RegistryService`. It:
+
+- maps each ecosystem to its public registry endpoint;
+- normalizes package names for cache keys;
+- caches duplicate latest/version requests in one service instance;
+- applies a ten-second abortable timeout;
+- handles network errors, HTTP errors, rate limits, and malformed responses.
+
+Registry failures become warnings in the operation result, so other
+dependencies can still be processed.
+
+### Lockfiles
+
+`src/lockfiles.ts` resolves one synchronization scope and runs a native command
+with `child_process.spawn`:
+
+| Situation | Command |
+| --- | --- |
+| npm project | `npm install --package-lock-only` |
+| pnpm project/workspace | `pnpm install --lockfile-only` |
+| Yarn project | `yarn install` |
+| Poetry `pyproject.toml` | `poetry lock` |
+| Other Python project | `uv lock` |
+| Go module | `go mod tidy` |
+| Cargo project/workspace | `cargo update` |
+
+JavaScript and Cargo workspaces are detected by their workspace declarations.
+The engine runs synchronization at most once per resolved scope. A missing
+executable or non-zero command exit is reported as a warning; it does not
+undo a manifest change.
+
+## Update safety rules
+
+- Pinned dependencies are reported but never changed automatically.
+- The normal update operation changes only dependencies within the current
+  major line.
+- Major updates require `--major` in the CLI or the dedicated MCP tool.
+- The MCP major-update tool first returns a preview and requires
+  `confirmMajor: true` before changing files.
+- If an update spans more than one major line, the caller must choose
+  `majorStrategy: "next"` or `"latest"`. `"next"` selects the highest
+  available version in the next major line; `"latest"` jumps directly.
+- For Go, changes between different `0.x` minor lines are treated as
+  major-risk updates.
+- `check` never writes manifests or lockfiles. `update --dry-run` also does
+  not write.
+
+## Data and error handling
+
+There is no application database. The main data sources are:
+
+- manifest and lockfile files in the target project;
+- in-memory registry request caches;
+- a discovery cache outside the project, normally under the OS cache
+  directory (`DEPENDAGENT_CACHE_DIR` can override it).
+
+The central result shape is:
+
+```text
+OperationResult
+├─ projectPath
+├─ discoveredManifests
+├─ manifests[]
+│  ├─ path
+│  ├─ ecosystem
+│  ├─ minor[]
+│  ├─ major[]
+│  └─ pinned[]
+├─ changes[]
+└─ warnings[]
+```
+
+Warnings are used for registry failures, parse failures, invalid or missing
+configured manifests, and lockfile failures. They are returned to MCP clients
+and printed separately by the CLI.
+
+MCP uses stdio, so protocol output is kept on stdout and diagnostics are sent
+through the normal process error channel. The program has no authentication or
+remote authorization layer; access is controlled by the local MCP client and
+the operating system.
+
+## Build, test, and distribution
+
+The project is a strict TypeScript ESM package targeting Node.js 22 or newer.
+The package exposes `dist/index.js` as the `dependagent` executable. It can be
+run from a checkout, installed with npm, or invoked with `npx`.
+
+The repository uses:
+
+- Commander for CLI parsing;
+- the MCP SDK and Zod for the MCP server and input schemas;
+- `semver` for version logic;
+- Vitest for tests and Biome for linting/formatting.
+
+The GitHub Actions workflows run:
+
+```text
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm pack --dry-run
+```
+
+Tagged releases additionally publish the built package to npm. Runtime
+dependency checks and updates always happen locally in the user's target
+repository.
