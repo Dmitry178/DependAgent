@@ -4,6 +4,7 @@ import {
 	constraintKind,
 	preservePrefix,
 	selectMajorVersion,
+	selectVersionForStrategy,
 } from "../src/semver.js";
 
 describe("version rules", () => {
@@ -51,5 +52,36 @@ describe("version rules", () => {
 				"go",
 			),
 		).toEqual({ version: "v0.39.4", path: "stepped" });
+	});
+	it("selects the latest version within the current major", () => {
+		expect(
+			selectVersionForStrategy(
+				"6.0.3",
+				"7.0.2",
+				["6.0.3", "6.9.0", "7.0.2"],
+				"current-major",
+			),
+		).toEqual({ version: "6.9.0", path: "direct" });
+	});
+	it("selects an explicit target major", () => {
+		expect(
+			selectVersionForStrategy(
+				"5.9.3",
+				"7.0.2",
+				["5.9.3", "6.9.0", "7.0.2"],
+				"target-major",
+				6,
+			),
+		).toEqual({ version: "6.9.0", path: "stepped" });
+	});
+	it("does not select prereleases for a target strategy", () => {
+		expect(
+			selectVersionForStrategy(
+				"6.0.3",
+				"7.0.2",
+				["6.9.0", "6.10.0-beta.1", "7.0.2"],
+				"current-major",
+			),
+		).toEqual({ version: "6.9.0", path: "direct" });
 	});
 });
