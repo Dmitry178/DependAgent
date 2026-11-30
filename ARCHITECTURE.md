@@ -146,6 +146,8 @@ and unrelated content as far as the format-specific replacement allows.
 - maps each ecosystem to its public registry endpoint;
 - normalizes package names for cache keys;
 - caches duplicate latest/version requests in one service instance;
+- limits concurrent registry requests to avoid overwhelming a registry or the
+  local network;
 - applies a ten-second abortable timeout;
 - handles network errors, HTTP errors, rate limits, and malformed responses.
 
