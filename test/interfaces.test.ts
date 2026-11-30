@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { exitCodeForResult, runCli } from "../src/cli.js";
-import { DependAgent } from "../src/engine.js";
+import { DepAgent } from "../src/engine.js";
 import { createMcpServer } from "../src/mcp.js";
 import type { OperationResult } from "../src/types.js";
 
@@ -60,16 +60,11 @@ describe("interfaces", () => {
 		).toBe(0);
 	});
 
-	it("returns exit code 2 from the CLI when no manifests are found", async () => {
+	it("requires initialization before CLI checks", async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), "dependagent-cli-"));
-		const previousExitCode = process.exitCode;
-		process.exitCode = undefined;
-		try {
-			await runCli(["node", "dependagent", "check", root, "--no-cache"]);
-			expect(process.exitCode).toBe(2);
-		} finally {
-			process.exitCode = previousExitCode;
-		}
+		await expect(
+			runCli(["node", "depagent", "check", root, "--no-cache"]),
+		).rejects.toThrow("depagent init");
 	});
 
 	it("registers all MCP tools with refresh cache schemas", async () => {
@@ -84,6 +79,7 @@ describe("interfaces", () => {
 		try {
 			const result = await client.listTools();
 			expect(result.tools.map((tool) => tool.name)).toEqual([
+				"index_dependencies",
 				"check_dependencies",
 				"update_minor_dependencies",
 				"update_major_dependencies",
@@ -93,12 +89,17 @@ describe("interfaces", () => {
 			);
 			expect(check?.inputSchema.properties?.refreshCache).toBeDefined();
 			expect(check?.inputSchema.properties?.includeAll).toBeDefined();
+			expect(check?.inputSchema.properties?.refreshIndex).toBeDefined();
 			const major = result.tools.find(
 				(tool) => tool.name === "update_major_dependencies",
 			);
 			expect(major?.inputSchema.properties?.confirmMajor).toBeDefined();
 			expect(major?.inputSchema.properties?.majorStrategy).toBeDefined();
 			expect(major?.inputSchema.properties?.includeAll).toBeDefined();
+			expect(major?.inputSchema.properties?.refreshIndex).toBeDefined();
+			expect(major?.inputSchema.properties?.strategy).toBeDefined();
+			expect(major?.inputSchema.properties?.targetMajor).toBeDefined();
+			expect(major?.inputSchema.properties?.rules).toBeDefined();
 			const previewRoot = await fs.mkdtemp(
 				path.join(os.tmpdir(), "dependagent-mcp-preview-"),
 			);
@@ -135,7 +136,7 @@ describe("interfaces", () => {
 				name === "alpha" ? "1.1.0" : "1.2.0",
 		};
 
-		const result = await new DependAgent(registry).update({
+		const result = await new DepAgent(registry).update({
 			projectPath: root,
 			syncLockfile: false,
 			noCache: true,
@@ -165,11 +166,11 @@ describe("interfaces", () => {
 		);
 		const registry = { getLatest: async () => "1.0.0" };
 
-		const compact = await new DependAgent(registry).check({
+		const compact = await new DepAgent(registry).check({
 			projectPath: root,
 			noCache: true,
 		});
-		const expanded = await new DependAgent(registry).check({
+		const expanded = await new DepAgent(registry).check({
 			projectPath: root,
 			noCache: true,
 			includeAll: true,
@@ -194,7 +195,7 @@ describe("interfaces", () => {
 			getVersions: async () => ["5.0.0", "6.19.0", "7.2.1"],
 		};
 
-		const result = await new DependAgent(registry).update({
+		const result = await new DepAgent(registry).update({
 			projectPath: root,
 			allowMajor: true,
 			majorStrategy: "next",
@@ -209,6 +210,53 @@ describe("interfaces", () => {
 		expect(result.manifests[0]?.major[0]?.majorGap).toBe(1);
 	});
 
+	it("supports different strategies for packages in different manifests", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-mixed-strategies-"),
+		);
+		await fs.mkdir(path.join(root, "android"), { recursive: true });
+		await fs.mkdir(path.join(root, "web"), { recursive: true });
+		await fs.writeFile(
+			path.join(root, "android", "package.json"),
+			'{"dependencies":{"typescript":"^6.0.3"}}\n',
+		);
+		await fs.writeFile(
+			path.join(root, "web", "package.json"),
+			'{"dependencies":{"typescript":"^5.9.3"}}\n',
+		);
+		const registry = {
+			getLatest: async () => "7.0.2",
+			getVersions: async () => ["5.9.3", "6.9.0", "7.0.2"],
+		};
+
+		const result = await new DepAgent(registry).update({
+			projectPath: root,
+			allowMajor: true,
+			rules: [
+				{
+					manifestPath: "android/package.json",
+					packages: ["typescript"],
+					strategy: "current-major",
+				},
+				{
+					manifestPath: "web/package.json",
+					packages: ["typescript"],
+					strategy: "target-major",
+					targetMajor: 6,
+				},
+			],
+			syncLockfile: false,
+			noCache: true,
+		});
+
+		expect(result.changes).toEqual([
+			"android/package.json: typescript ^6.0.3 -> ^6.9.0",
+			"web/package.json: typescript ^5.9.3 -> ^6.9.0",
+		]);
+		expect(result.manifests[0]?.minor[0]?.strategy).toBe("current-major");
+		expect(result.manifests[1]?.major[0]?.strategy).toBe("target-major");
+	});
+
 	it("requires a strategy for a multi-major update", async () => {
 		const root = await fs.mkdtemp(
 			path.join(os.tmpdir(), "dependagent-major-choice-"),
@@ -219,7 +267,7 @@ describe("interfaces", () => {
 		);
 
 		await expect(
-			new DependAgent({
+			new DepAgent({
 				getLatest: async () => "7.2.1",
 			}).update({
 				projectPath: root,
@@ -243,7 +291,7 @@ describe("interfaces", () => {
 			getVersions: async () => ["v0.38.0", "v0.39.4", "v0.59.0"],
 		};
 
-		const result = await new DependAgent(registry).update({
+		const result = await new DepAgent(registry).update({
 			projectPath: root,
 			allowMajor: true,
 			majorStrategy: "next",
