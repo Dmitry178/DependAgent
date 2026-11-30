@@ -1,4 +1,4 @@
-# DependAgent Roadmap
+# DepAgent Roadmap
 
 ## v0.1.0 Documentation and architecture
 
@@ -77,7 +77,7 @@ Status: Completed
 
 - [x] Store the manifest discovery cache in the operating system cache directory outside the target repository
 - [x] Add cache schema versioning, atomic writes, and silent storage failure fallback
-- [x] Add optional dependagent.json and .dependagent.json configuration
+- [x] Add project `.depagent/config.toml` configuration
 - [x] Validate configuration values and reject manifest path traversal
 - [x] Add configuration errors and warnings for invalid or missing manifest paths
 - [x] Cache discovered manifests and workspace topology
@@ -114,25 +114,38 @@ Status: Completed
 - [x] Add CLI and MCP strategy parameters
 - [x] Report direct major jumps versus one-major steps
 
-## v0.2.2: Per-target update strategies
+## v0.2.2: Per-target strategies and project configuration
 
-- [ ] Add `current-major` updates that stay within the installed major line
-- [ ] Add explicit `target-major` selection
-- [ ] Support `current-major`, `next`, `latest`, and `target-major` per manifest and package
-- [ ] Support mixed update strategies in one monorepository operation
-- [ ] Add MCP rule arrays and per-package strategy previews
-- [ ] Add repeatable CLI manifest-scoped update rules
-- [ ] Preserve major confirmation and version-prefix behavior for all strategies
+- [x] Add `current-major` updates that stay within the installed major line
+- [x] Add explicit `target-major` selection
+- [x] Support `current-major`, `next`, `latest`, and `target-major` per manifest and package
+- [x] Support mixed update strategies in one monorepository operation
+- [x] Add MCP rule arrays and per-package strategy previews
+- [x] Add CLI strategy, target-major, and repeatable manifest-scoped rule options
+- [x] Preserve major confirmation and version-prefix behavior for all strategies
+- [x] Add `depagent init`
+- [x] Create `.depagent/config.toml` and an ignored `.depagent/.gitignore`
+- [x] Replace legacy JSON configuration files with TOML project configuration
+- [x] Show version and command help when the CLI is run without arguments
 
-## v0.2.3: Peer dependency compatibility analysis
+## v0.2.3: Persistent dependency index
+
+- [x] Add `depagent index`
+- [x] Store discovered manifests in `.depagent/index.json`
+- [x] Use the project index for CLI `check` and `update`
+- [x] Automatically create the index on the first MCP check or update
+- [x] Add the MCP `index_dependencies` tool
+- [x] Add MCP `refreshIndex` support and reindexing guidance
+
+## v0.2.4: Peer dependency compatibility analysis
 
 - [ ] Peer dependency compatibility analysis
 
-### Phase 2.3: AI assisted changelog and migration hints
+## v0.2.5: AI assisted changelog and migration hints
 
 - [ ] AI assisted changelog and migration hints
 
-### Phase 2.4: Verify and rollback
+## v0.2.6: Verify and rollback
 
 - [ ] Sequential major updates with test command
 - [ ] Automatic restore and rollback
