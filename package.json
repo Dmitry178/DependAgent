@@ -1,6 +1,6 @@
 {
 	"name": "dependagent",
-	"version": "0.1.8",
+	"version": "0.2.1",
 	"description": "A local dependency update CLI and MCP server for polyglot repositories.",
 	"type": "module",
 	"bin": {
@@ -13,7 +13,7 @@
 		"node": ">=22"
 	},
 	"scripts": {
-		"build": "npm run clean && tsc",
+		"build": "npm run clean && tsc && node -e \"require('node:fs').chmodSync('dist/index.js', 0o755)\"",
 		"clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
 		"lint": "biome check src test",
 		"start": "node dist/index.js",
