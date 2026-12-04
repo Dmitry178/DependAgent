@@ -7,6 +7,7 @@ import {
 	readProjectIndex,
 } from "./project-index.js";
 import type {
+	CompatibilityPolicy,
 	MajorStrategy,
 	OperationResult,
 	UpdateRecord,
@@ -71,6 +72,16 @@ function parseTargetMajor(value: string | undefined): number | undefined {
 	if (!Number.isInteger(target) || target < 0)
 		throw new Error(`Invalid target major: ${value}`);
 	return target;
+}
+
+function parseCompatibilityPolicy(
+	value: string | undefined,
+): CompatibilityPolicy | undefined {
+	if (value === undefined) return undefined;
+	if (value === "warn" || value === "reject") return value;
+	throw new Error(
+		`Invalid compatibility policy: ${value}. Use 'warn' or 'reject'.`,
+	);
 }
 
 function parseRule(value: string): UpdateRule {
@@ -160,6 +171,11 @@ function print(result: OperationResult, json: boolean): void {
 		console.error("\nWarnings:");
 		for (const warning of result.warnings) console.error(`- ${warning}`);
 	}
+	if (result.compatibility?.length) {
+		console.error("\nCompatibility:");
+		for (const issue of result.compatibility)
+			console.error(`- ${issue.message}`);
+	}
 }
 
 export async function runCli(argv: string[]): Promise<void> {
@@ -198,6 +214,10 @@ export async function runCli(argv: string[]): Promise<void> {
 		.option("--depth <number>", "maximum discovery depth")
 		.option("--no-cache", "ignore and refresh the discovery cache")
 		.option(
+			"--compatibility-policy <policy>",
+			"peer compatibility policy: warn or reject",
+		)
+		.option(
 			"--ignore <glob>",
 			"ignored glob",
 			(value, values: string[]) => [...values, value],
@@ -212,6 +232,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					depth: string;
 					ignore: string[];
 					cache?: boolean;
+					compatibilityPolicy?: string;
 				},
 			) => {
 				const resolvedProjectPath = projectPath ?? process.cwd();
@@ -222,6 +243,9 @@ export async function runCli(argv: string[]): Promise<void> {
 					ignorePatterns: options.ignore,
 					noCache: options.cache === false,
 					includeAll: options.all,
+					compatibilityPolicy: parseCompatibilityPolicy(
+						options.compatibilityPolicy,
+					),
 				});
 				print(result, Boolean(options.json));
 				process.exitCode = exitCodeForResult("check", result);
@@ -258,6 +282,10 @@ export async function runCli(argv: string[]): Promise<void> {
 		.option("--dry-run")
 		.option("--no-sync")
 		.option("--no-cache", "ignore and refresh the discovery cache")
+		.option(
+			"--compatibility-policy <policy>",
+			"peer compatibility policy: warn or reject",
+		)
 		.action(
 			async (
 				packages: string[],
@@ -274,6 +302,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					dryRun?: boolean;
 					syncLockfile?: boolean;
 					cache?: boolean;
+					compatibilityPolicy?: string;
 				},
 			) => {
 				const manifestPaths = options.manifest ? [options.manifest] : undefined;
@@ -293,6 +322,9 @@ export async function runCli(argv: string[]): Promise<void> {
 					dryRun: Boolean(options.dryRun),
 					syncLockfile: options.syncLockfile,
 					noCache: options.cache === false,
+					compatibilityPolicy: parseCompatibilityPolicy(
+						options.compatibilityPolicy,
+					),
 				});
 				print(result, false);
 				process.exitCode = exitCodeForResult("update", result);
