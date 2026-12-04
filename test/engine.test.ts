@@ -45,4 +45,81 @@ describe("dependagent engine", () => {
 		expect(await fs.readFile(manifest, "utf8")).toBe(original);
 		expect(result.changes).toHaveLength(1);
 	});
+
+	it("reports peer compatibility conflicts without blocking by default", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-peer-warning-"),
+		);
+		const manifest = path.join(root, "package.json");
+		await fs.writeFile(
+			manifest,
+			'{"dependencies":{"plugin":"^1.0.0","core":"^1.0.0"}}\n',
+		);
+		const registry = {
+			getLatest: async (_ecosystem: string, name: string) =>
+				name === "plugin" ? "2.0.0" : "3.0.0",
+			getMetadata: async (
+				_ecosystem: string,
+				name: string,
+				_version: string,
+			) => ({
+				peerDependencies:
+					name === "plugin"
+						? { core: "^2.0.0" }
+						: ({} as Record<string, string>),
+			}),
+		};
+
+		const result = await new DepAgent(registry).update({
+			projectPath: root,
+			syncLockfile: false,
+			allowMajor: true,
+			majorStrategy: "latest",
+		});
+
+		expect(result.compatibility).toHaveLength(1);
+		expect(
+			result.warnings.some((warning) =>
+				warning.includes("Compatibility conflict"),
+			),
+		).toBe(true);
+		expect(result.changes).toHaveLength(2);
+	});
+
+	it("rejects conflicting updates when compatibility policy is reject", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-peer-reject-"),
+		);
+		const manifest = path.join(root, "package.json");
+		await fs.writeFile(
+			manifest,
+			'{"dependencies":{"plugin":"^1.0.0","core":"^1.0.0"}}\n',
+		);
+		const registry = {
+			getLatest: async (_ecosystem: string, name: string) =>
+				name === "plugin" ? "2.0.0" : "3.0.0",
+			getMetadata: async (
+				_ecosystem: string,
+				name: string,
+				_version: string,
+			) => ({
+				peerDependencies:
+					name === "plugin"
+						? { core: "^2.0.0" }
+						: ({} as Record<string, string>),
+			}),
+		};
+
+		const result = await new DepAgent(registry).update({
+			projectPath: root,
+			syncLockfile: false,
+			allowMajor: true,
+			majorStrategy: "latest",
+			compatibilityPolicy: "reject",
+		});
+
+		expect(result.compatibility).toHaveLength(1);
+		expect(result.changes).toHaveLength(0);
+		expect(await fs.readFile(manifest, "utf8")).toContain('"plugin":"^1.0.0"');
+	});
 });
