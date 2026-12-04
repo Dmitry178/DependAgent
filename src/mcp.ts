@@ -35,6 +35,7 @@ const input = {
 			}),
 		)
 		.optional(),
+	compatibilityPolicy: z.enum(["warn", "reject"]).optional(),
 };
 
 const majorInput = {
