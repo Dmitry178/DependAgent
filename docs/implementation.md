@@ -149,13 +149,14 @@ Status: Completed
 
 ### Phase 2.4: Peer dependency compatibility analysis
 
-Status: Planned
+Status: Completed
 
-- Read peer dependency metadata from registry responses where available.
-- Compare proposed updates with peer dependency requirements of other project dependencies.
+- Read npm `peerDependencies` metadata for the exact proposed package version.
+- Compare proposed updates with peer dependency requirements of other dependencies in the manifest.
 - Report incompatible or potentially conflicting peer dependency ranges before mutation.
-- Include compatibility warnings in CLI and MCP results.
-- Prevent automatic mutation when a configured compatibility policy rejects the update.
+- Include structured compatibility issues and warnings in CLI and MCP results.
+- Support `warn` and `reject` compatibility policies; reject prevents conflicting mutations.
+- Configure the policy with `compatibility_policy` in `.depagent/config.toml`, `--compatibility-policy` in the CLI, or `compatibilityPolicy` in MCP.
 
 ### Phase 2.5: AI assisted changelog and migration hints
 
