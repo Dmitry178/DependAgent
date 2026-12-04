@@ -13,8 +13,15 @@ import {
 } from "./manifest-cache.js";
 import { planManifestUpdates } from "./planning.js";
 import { RegistryService } from "./registries.js";
-import { majorVersionGap, selectVersionForStrategy } from "./semver.js";
+import {
+	classifyUpdate,
+	majorVersionGap,
+	selectVersionForStrategy,
+	semverSatisfies,
+} from "./semver.js";
 import type {
+	CompatibilityIssue,
+	CompatibilityPolicy,
 	DependencyRecord,
 	MajorStrategy,
 	ManifestReport,
@@ -38,6 +45,7 @@ export interface OperationOptions {
 	strategy?: UpdateStrategy;
 	targetMajor?: number;
 	rules?: UpdateRule[];
+	compatibilityPolicy?: CompatibilityPolicy;
 }
 
 export interface RegistryLookup {
@@ -49,6 +57,11 @@ export interface RegistryLookup {
 		ecosystem: DependencyRecord["ecosystem"],
 		packageName: string,
 	): Promise<string[]>;
+	getMetadata?(
+		ecosystem: DependencyRecord["ecosystem"],
+		packageName: string,
+		version: string,
+	): Promise<{ peerDependencies: Record<string, string> }>;
 }
 
 export class MajorStrategyRequiredError extends Error {
@@ -127,6 +140,10 @@ export class DepAgent {
 		const projectPath = path.resolve(options.projectPath ?? process.cwd());
 		const repositoryConfig = await readRepositoryConfig(projectPath);
 		const rules = options.rules ?? repositoryConfig.rules;
+		const compatibilityPolicy =
+			options.compatibilityPolicy ??
+			repositoryConfig.compatibilityPolicy ??
+			"warn";
 		const discoveryOptions: ManifestDiscoveryOptions = {
 			projectPath,
 			maxDepth: options.maxDepth,
@@ -139,6 +156,7 @@ export class DepAgent {
 		const manifests: ManifestReport[] = [];
 		const changes: string[] = [];
 		const warnings: string[] = [...discovery.warnings];
+		const compatibility: CompatibilityIssue[] = [];
 		const syncedScopes = new Set<string>();
 		for (const filePath of files) {
 			if (!selected(filePath, projectPath, options)) continue;
@@ -240,22 +258,98 @@ export class DepAgent {
 					}
 				}),
 			);
+			const candidates = latest.filter(
+				(item): item is NonNullable<typeof item> => item !== null,
+			);
+			const proposedVersions = new Map(
+				dependencies.map((dependency) => [
+					dependency.packageName,
+					dependency.currentVersion,
+				]),
+			);
+			for (const item of candidates) {
+				const updateKind = classifyUpdate(
+					item.dependency.currentVersion,
+					item.latestVersion,
+					item.dependency.ecosystem,
+				);
+				const canPropose =
+					item.dependency.constraintKind !== "pinned" &&
+					(!mutate || options.allowMajor || updateKind === "minor");
+				if (canPropose)
+					proposedVersions.set(item.dependency.packageName, item.latestVersion);
+			}
+			const blockedPackages = new Set<string>();
 			const reportPath = path
 				.relative(projectPath, filePath)
 				.split(path.sep)
 				.join("/");
+			if (this.registry.getMetadata) {
+				await Promise.all(
+					dependencies.map(async (dependency) => {
+						const proposedVersion =
+							proposedVersions.get(dependency.packageName) ??
+							dependency.currentVersion;
+						try {
+							const metadata = await this.registry.getMetadata?.(
+								dependency.ecosystem,
+								dependency.packageName,
+								proposedVersion,
+							);
+							if (!metadata) return;
+							for (const [peerPackageName, requiredRange] of Object.entries(
+								metadata.peerDependencies,
+							)) {
+								const peerVersion = proposedVersions.get(peerPackageName);
+								const valid =
+									peerVersion !== undefined &&
+									semverSatisfies(peerVersion, requiredRange);
+								if (valid) continue;
+								const issue: CompatibilityIssue = {
+									manifestPath: reportPath,
+									packageName: dependency.packageName,
+									peerPackageName,
+									requiredRange,
+									proposedVersion: peerVersion,
+									message:
+										peerVersion === undefined
+											? `${dependency.packageName}@${proposedVersion} requires peer ${peerPackageName}@${requiredRange}, but it is not declared`
+											: `${dependency.packageName}@${proposedVersion} requires peer ${peerPackageName}@${requiredRange}, but proposed ${peerPackageName}@${peerVersion} is incompatible`,
+								};
+								compatibility.push(issue);
+								warnings.push(
+									`Compatibility conflict in ${reportPath}: ${issue.message}`,
+								);
+								if (compatibilityPolicy === "reject") {
+									blockedPackages.add(dependency.packageName);
+									if (
+										candidates.some(
+											(item) => item.dependency.packageName === peerPackageName,
+										)
+									)
+										blockedPackages.add(peerPackageName);
+								}
+							}
+						} catch (error) {
+							warnings.push(
+								`Could not read peer dependency metadata for ${dependency.ecosystem} package "${dependency.packageName}": ${String(error)}`,
+							);
+						}
+					}),
+				);
+			}
 			const plan = planManifestUpdates(
 				reportPath,
 				adapter.ecosystem,
-				latest.filter(
-					(item): item is NonNullable<typeof item> => item !== null,
-				),
+				candidates,
 			);
 			const report = plan.report;
 			let updatedSource = source;
 			for (const change of plan.changes) {
 				const shouldUpdate =
-					mutate && (options.allowMajor || change.update.kind === "minor");
+					mutate &&
+					(options.allowMajor || change.update.kind === "minor") &&
+					!blockedPackages.has(change.update.packageName);
 				if (shouldUpdate) {
 					updatedSource = adapter.replace(
 						updatedSource,
@@ -291,6 +385,7 @@ export class DepAgent {
 			manifests,
 			changes,
 			warnings,
+			compatibility,
 		};
 	}
 
