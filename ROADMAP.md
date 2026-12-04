@@ -139,7 +139,10 @@ Status: Completed
 
 ## v0.2.4: Peer dependency compatibility analysis
 
-- [ ] Peer dependency compatibility analysis
+- [x] Read peer dependency metadata from supported registry responses
+- [x] Compare proposed versions with peer dependency requirements
+- [x] Report compatibility warnings in CLI and MCP results
+- [x] Support a rejecting compatibility policy before mutation
 
 ## v0.2.5: AI assisted changelog and migration hints
 
