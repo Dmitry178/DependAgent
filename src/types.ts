@@ -8,6 +8,7 @@ export type UpdateStrategy =
 	| "latest"
 	| "target-major";
 export type MajorUpdatePath = "direct" | "stepped";
+export type CompatibilityPolicy = "warn" | "reject";
 
 export interface UpdateRule {
 	manifestPath: string;
@@ -54,6 +55,16 @@ export interface OperationResult {
 	manifests: ManifestReport[];
 	changes: string[];
 	warnings: string[];
+	compatibility?: CompatibilityIssue[];
+}
+
+export interface CompatibilityIssue {
+	manifestPath: string;
+	packageName: string;
+	peerPackageName: string;
+	requiredRange: string;
+	proposedVersion?: string;
+	message: string;
 }
 
 export interface DiscoveryOptions {
