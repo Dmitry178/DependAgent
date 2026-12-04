@@ -10,7 +10,12 @@ import {
 	ignoredDirectories,
 	matchesIgnorePattern,
 } from "./discovery.js";
-import type { Ecosystem, UpdateRule, UpdateStrategy } from "./types.js";
+import type {
+	CompatibilityPolicy,
+	Ecosystem,
+	UpdateRule,
+	UpdateStrategy,
+} from "./types.js";
 
 const CACHE_SCHEMA_VERSION = 1 as const;
 const CACHE_TTL_MS = 600_000;
@@ -39,6 +44,7 @@ interface RepositoryConfig {
 	ignore?: string[];
 	maxDepth?: number;
 	rules?: UpdateRule[];
+	compatibilityPolicy?: CompatibilityPolicy;
 }
 
 export interface ManifestDiscoveryOptions {
@@ -174,6 +180,8 @@ async function readConfig(
 		"ignore_patterns",
 		"max_depth",
 		"rules",
+		"compatibility_policy",
+		"compatibilityPolicy",
 	]);
 	if (Object.keys(record).some((key) => !allowed.has(key))) {
 		throw new ManifestConfigurationError(
@@ -308,13 +316,24 @@ async function readConfig(
 				);
 			}
 		}
+		const compatibilityPolicy =
+			record.compatibilityPolicy ?? record.compatibility_policy;
+		if (compatibilityPolicy !== undefined) {
+			if (compatibilityPolicy !== "warn" && compatibilityPolicy !== "reject")
+				throw new ManifestConfigurationError(
+					"CONFIG_INVALID",
+					"compatibility_policy must be 'warn' or 'reject'",
+				);
+			config.compatibilityPolicy = compatibilityPolicy;
+		}
 	}
 	return { config, configPath, configContent: content, warnings };
 }
 
-export async function readRepositoryConfig(
-	projectRoot: string,
-): Promise<{ rules?: UpdateRule[] }> {
+export async function readRepositoryConfig(projectRoot: string): Promise<{
+	rules?: UpdateRule[];
+	compatibilityPolicy?: CompatibilityPolicy;
+}> {
 	return (
 		await readConfig(projectRoot, {
 			projectPath: projectRoot,
