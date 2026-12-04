@@ -129,6 +129,7 @@ export async function initializeProject(
 				"# DepAgent project settings",
 				"max_depth = 5",
 				"ignore_patterns = []",
+				'compatibility_policy = "warn"',
 				"",
 			].join("\n"),
 			"utf8",
