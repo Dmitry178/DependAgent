@@ -139,4 +139,20 @@ describe("registry service", () => {
 		expect(versions[1]).toEqual(versions[0]);
 		expect(calls).toBe(1);
 	});
+
+	it("reads npm peer dependency metadata for a proposed version", async () => {
+		const service = new RegistryService(1000, async (input) => {
+			expect(input).toBe("https://registry.npmjs.org/plugin/2.0.0");
+			return new Response(
+				JSON.stringify({ peerDependencies: { core: "^2.0.0" } }),
+				{ status: 200 },
+			);
+		});
+
+		await expect(
+			service.getMetadata("npm", "plugin", "2.0.0"),
+		).resolves.toEqual({
+			peerDependencies: { core: "^2.0.0" },
+		});
+	});
 });
