@@ -5,6 +5,11 @@ export type RegistryFetcher = (
 	init?: RequestInit,
 ) => Promise<Response>;
 
+export interface PackageMetadata {
+	peerDependencies: Record<string, string>;
+	optionalPeerDependencies?: string[];
+}
+
 export class RegistryRequestError extends Error {
 	readonly url: string;
 	readonly status?: number;
@@ -39,6 +44,7 @@ function encodePackageName(ecosystem: Ecosystem, packageName: string): string {
 export class RegistryService {
 	private readonly cache = new Map<string, Promise<string>>();
 	private readonly versionsCache = new Map<string, Promise<string[]>>();
+	private readonly metadataCache = new Map<string, Promise<PackageMetadata>>();
 	private activeRequests = 0;
 	private readonly queuedRequests: Array<() => void> = [];
 
@@ -87,6 +93,19 @@ export class RegistryService {
 		if (cached) return cached;
 		const request = this.fetchVersions(ecosystem, packageName);
 		this.versionsCache.set(key, request);
+		return request;
+	}
+
+	getMetadata(
+		ecosystem: Ecosystem,
+		packageName: string,
+		version: string,
+	): Promise<PackageMetadata> {
+		const key = `${ecosystem}:${normalizePackageName(ecosystem, packageName)}@${version}`;
+		const cached = this.metadataCache.get(key);
+		if (cached) return cached;
+		const request = this.fetchMetadata(ecosystem, packageName, version);
+		this.metadataCache.set(key, request);
 		return request;
 	}
 
@@ -252,6 +271,43 @@ export class RegistryService {
 			`https://proxy.golang.org/${encodePackageName("go", packageName)}/@v/list`,
 		);
 		return data.split(/\r?\n/).filter(Boolean);
+	}
+
+	private async fetchMetadata(
+		ecosystem: Ecosystem,
+		packageName: string,
+		version: string,
+	): Promise<PackageMetadata> {
+		if (ecosystem !== "npm") return { peerDependencies: {} };
+		const data = (await this.requestJson(
+			`https://registry.npmjs.org/${encodePackageName("npm", packageName)}/${encodeURIComponent(version)}`,
+		)) as { peerDependencies?: unknown; peerDependenciesMeta?: unknown };
+		const peers = data.peerDependencies;
+		if (!peers || typeof peers !== "object" || Array.isArray(peers))
+			return { peerDependencies: {} };
+		const optional = new Set(
+			data.peerDependenciesMeta &&
+				typeof data.peerDependenciesMeta === "object" &&
+				!Array.isArray(data.peerDependenciesMeta)
+				? Object.entries(data.peerDependenciesMeta)
+						.filter(
+							(entry) =>
+								!!entry[1] &&
+								typeof entry[1] === "object" &&
+								(entry[1] as { optional?: unknown }).optional === true,
+						)
+						.map(([name]) => name)
+				: [],
+		);
+		return {
+			peerDependencies: Object.fromEntries(
+				Object.entries(peers).filter(
+					(entry): entry is [string, string] =>
+						typeof entry[1] === "string" && !optional.has(entry[0]),
+				),
+			),
+			...(optional.size ? { optionalPeerDependencies: [...optional] } : {}),
+		};
 	}
 }
 
