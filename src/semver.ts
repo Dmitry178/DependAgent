@@ -15,6 +15,16 @@ export function extractVersion(value: string): string | null {
 		: null;
 }
 
+export function semverSatisfies(version: string, range: string): boolean {
+	const parsed = extractVersion(version);
+	if (!parsed || !semver.valid(parsed)) return false;
+	try {
+		return semver.satisfies(parsed, range, { includePrerelease: true });
+	} catch {
+		return false;
+	}
+}
+
 export function constraintKind(
 	value: string,
 	_ecosystem: Ecosystem,
