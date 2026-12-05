@@ -112,14 +112,17 @@ export function createMcpServer(): McpServer {
 		name: "depagent",
 		version: PACKAGE_VERSION,
 	});
-	server.tool(
+	server.registerTool(
 		"index_dependencies",
-		"Discover and persist all supported dependency manifests in .depagent/index.json. Use this tool when new dependency files may have been added or removed. check_dependencies and update tools automatically create the index on first use, but normally use the saved index afterward.",
 		{
-			projectPath: z.string().optional(),
-			maxDepth: z.number().int().nonnegative().optional(),
-			ignorePatterns: z.array(z.string()).optional(),
-			refreshCache: z.boolean().optional(),
+			description:
+				"Discover and persist all supported dependency manifests in .depagent/index.json. Use this tool when new dependency files may have been added or removed. check_dependencies and update tools automatically create the index on first use, but normally use the saved index afterward.",
+			inputSchema: {
+				projectPath: z.string().optional(),
+				maxDepth: z.number().int().nonnegative().optional(),
+				ignorePatterns: z.array(z.string()).optional(),
+				refreshCache: z.boolean().optional(),
+			},
 		},
 		async (args) =>
 			toolResponse(async () => {
@@ -137,20 +140,23 @@ export function createMcpServer(): McpServer {
 				};
 			}),
 	);
-	server.tool(
+	server.registerTool(
 		"check_dependencies",
-		"Recursively scan a project for outdated JavaScript, Python, Go, and Rust dependencies. Use this tool whenever the user asks to check package or dependency versions, or to find outdated dependencies, instead of running package-manager-specific commands directly. Results are grouped by manifest path and divided into minor, major, and pinned updates. This tool never changes files. Migration sources are not fetched unless migrationInfo is explicitly set to links or content.",
 		{
-			projectPath: z.string().optional(),
-			maxDepth: z.number().int().nonnegative().optional(),
-			ignorePatterns: z.array(z.string()).optional(),
-			manifestPaths: z.array(z.string()).optional(),
-			refreshCache: z.boolean().optional(),
-			includeAll: z.boolean().optional(),
-			refreshIndex: z.boolean().optional(),
-			strategy: input.strategy,
-			targetMajor: input.targetMajor,
-			rules: input.rules,
+			description:
+				"Recursively scan a project for outdated JavaScript, Python, Go, and Rust dependencies. Use this tool whenever the user asks to check package or dependency versions, or to find outdated dependencies, instead of running package-manager-specific commands directly. Results are grouped by manifest path and divided into minor, major, and pinned updates. This tool never changes files. Migration sources are not fetched unless migrationInfo is explicitly set to links or content.",
+			inputSchema: {
+				projectPath: z.string().optional(),
+				maxDepth: z.number().int().nonnegative().optional(),
+				ignorePatterns: z.array(z.string()).optional(),
+				manifestPaths: z.array(z.string()).optional(),
+				refreshCache: z.boolean().optional(),
+				includeAll: z.boolean().optional(),
+				refreshIndex: z.boolean().optional(),
+				strategy: input.strategy,
+				targetMajor: input.targetMajor,
+				rules: input.rules,
+			},
 		},
 		async (args) =>
 			toolResponse(async () => {
@@ -166,10 +172,13 @@ export function createMcpServer(): McpServer {
 				});
 			}),
 	);
-	server.tool(
+	server.registerTool(
 		"update_minor_dependencies",
-		"Update non-pinned dependencies within their current major version. Use this tool when the user asks to update dependencies without crossing major versions, instead of running package-manager-specific commands directly. Manifest formatting is preserved. Optionally synchronize lockfiles; failures are returned as warnings. Do not fetch migration sources unless the user explicitly asks for them.",
-		input,
+		{
+			description:
+				"Update non-pinned dependencies within their current major version. Use this tool when the user asks to update dependencies without crossing major versions, instead of running package-manager-specific commands directly. Manifest formatting is preserved. Optionally synchronize lockfiles; failures are returned as warnings. Do not fetch migration sources unless the user explicitly asks for them.",
+			inputSchema: input,
+		},
 		async (args) =>
 			toolResponse(async () => {
 				const index = await ensureProjectIndex(
@@ -185,10 +194,13 @@ export function createMcpServer(): McpServer {
 				});
 			}),
 	);
-	server.tool(
+	server.registerTool(
 		"update_major_dependencies",
-		"Update non-pinned dependencies across major versions. Use this tool for major dependency updates instead of running package-manager-specific commands directly, but first ask the user for explicit confirmation. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files. Migration sources are opt-in via migrationInfo; use content only when the user asks for migration details.",
-		majorInput,
+		{
+			description:
+				"Update non-pinned dependencies across major versions. Use this tool for major dependency updates instead of running package-manager-specific commands directly, but first ask the user for explicit confirmation. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files. Migration sources are opt-in via migrationInfo; use content only when the user asks for migration details.",
+			inputSchema: majorInput,
+		},
 		async (args) => {
 			if (args.confirmMajor !== true) {
 				try {
