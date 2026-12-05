@@ -1,4 +1,9 @@
-import type { Ecosystem, RegistryClient } from "./types.js";
+import type {
+	Ecosystem,
+	MigrationHints,
+	MigrationInfoMode,
+	RegistryClient,
+} from "./types.js";
 
 export type RegistryFetcher = (
 	input: string,
@@ -9,6 +14,25 @@ export interface PackageMetadata {
 	peerDependencies: Record<string, string>;
 	optionalPeerDependencies?: string[];
 }
+
+interface SourceMetadata {
+	repositoryUrl?: string;
+	homepageUrl?: string;
+}
+
+const CHANGELOG_PATHS = [
+	"CHANGELOG.md",
+	"HISTORY.md",
+	"CHANGES.md",
+	"docs/changelog.md",
+] as const;
+const MIGRATION_PATHS = [
+	"MIGRATION.md",
+	"UPGRADING.md",
+	"docs/migration.md",
+	"docs/upgrading.md",
+] as const;
+const MAX_SOURCE_CHARS = 12_000;
 
 export class RegistryRequestError extends Error {
 	readonly url: string;
@@ -45,6 +69,7 @@ export class RegistryService {
 	private readonly cache = new Map<string, Promise<string>>();
 	private readonly versionsCache = new Map<string, Promise<string[]>>();
 	private readonly metadataCache = new Map<string, Promise<PackageMetadata>>();
+	private readonly migrationCache = new Map<string, Promise<MigrationHints>>();
 	private activeRequests = 0;
 	private readonly queuedRequests: Array<() => void> = [];
 
@@ -106,6 +131,25 @@ export class RegistryService {
 		if (cached) return cached;
 		const request = this.fetchMetadata(ecosystem, packageName, version);
 		this.metadataCache.set(key, request);
+		return request;
+	}
+
+	getMigrationHints(
+		ecosystem: Ecosystem,
+		packageName: string,
+		version: string,
+		mode: Exclude<MigrationInfoMode, "none">,
+	): Promise<MigrationHints> {
+		const key = `${ecosystem}:${normalizePackageName(ecosystem, packageName)}@${version}:${mode}`;
+		const cached = this.migrationCache.get(key);
+		if (cached) return cached;
+		const request = this.fetchMigrationHints(
+			ecosystem,
+			packageName,
+			version,
+			mode,
+		);
+		this.migrationCache.set(key, request);
 		return request;
 	}
 
@@ -309,6 +353,211 @@ export class RegistryService {
 			...(optional.size ? { optionalPeerDependencies: [...optional] } : {}),
 		};
 	}
+
+	private async fetchMigrationHints(
+		ecosystem: Ecosystem,
+		packageName: string,
+		version: string,
+		mode: Exclude<MigrationInfoMode, "none">,
+	): Promise<MigrationHints> {
+		const source = await this.fetchSourceMetadata(
+			ecosystem,
+			packageName,
+			version,
+		);
+		const hints: MigrationHints = {
+			repositoryUrl: source.repositoryUrl,
+			homepageUrl: source.homepageUrl,
+		};
+		const warnings: string[] = [];
+		const github = source.repositoryUrl
+			? githubRepository(source.repositoryUrl)
+			: null;
+		if (!github) {
+			warnings.push("no GitHub repository was found in registry metadata");
+			return { ...hints, warnings };
+		}
+
+		hints.releaseUrl = `https://github.com/${github.owner}/${github.repo}/releases/tag/v${version}`;
+		hints.changelogUrl = `https://github.com/${github.owner}/${github.repo}/blob/HEAD/CHANGELOG.md`;
+		hints.migrationGuideUrl = `https://github.com/${github.owner}/${github.repo}/blob/HEAD/MIGRATION.md`;
+		if (mode === "links") return hints;
+
+		const releaseNotes = await this.fetchReleaseNotes(github, version);
+		if (releaseNotes) {
+			hints.releaseNotes = truncateSource(releaseNotes);
+			const links = extractLinks(releaseNotes);
+			hints.migrationGuideUrl =
+				links.find((url) => /migrat|upgrad|breaking/i.test(url)) ??
+				hints.migrationGuideUrl;
+		} else warnings.push(`GitHub release notes for ${version} were not found`);
+		hints.changelogExcerpt = await this.fetchFirstSource(
+			github,
+			CHANGELOG_PATHS,
+		);
+		hints.migrationGuideExcerpt = await this.fetchFirstSource(
+			github,
+			MIGRATION_PATHS,
+		);
+		if (!hints.changelogExcerpt)
+			warnings.push("a changelog file was not found");
+		if (!hints.migrationGuideExcerpt)
+			warnings.push("a migration guide file was not found");
+		if (warnings.length) hints.warnings = warnings;
+		return hints;
+	}
+
+	private async fetchSourceMetadata(
+		ecosystem: Ecosystem,
+		packageName: string,
+		version: string,
+	): Promise<SourceMetadata> {
+		if (ecosystem === "npm") {
+			const data = (await this.requestJson(
+				`https://registry.npmjs.org/${encodePackageName("npm", packageName)}/${encodeURIComponent(version)}`,
+			)) as {
+				repository?: unknown;
+				homepage?: unknown;
+			};
+			return {
+				repositoryUrl: repositoryUrl(data.repository),
+				homepageUrl:
+					typeof data.homepage === "string" ? data.homepage : undefined,
+			};
+		}
+		if (ecosystem === "pypi") {
+			const data = (await this.requestJson(
+				`https://pypi.org/pypi/${encodePackageName("pypi", packageName)}/${encodeURIComponent(version)}/json`,
+			)) as {
+				info?: {
+					home_page?: unknown;
+					project_urls?: unknown;
+				};
+			};
+			const urls =
+				data.info?.project_urls &&
+				typeof data.info.project_urls === "object" &&
+				!Array.isArray(data.info.project_urls)
+					? Object.entries(data.info.project_urls).filter(
+							(entry): entry is [string, string] =>
+								typeof entry[1] === "string",
+						)
+					: [];
+			const repository = urls.find(([name]) =>
+				/source|repository|github/i.test(name),
+			)?.[1];
+			return {
+				repositoryUrl: repository ?? undefined,
+				homepageUrl:
+					typeof data.info?.home_page === "string"
+						? data.info.home_page
+						: undefined,
+			};
+		}
+		if (ecosystem === "crates") {
+			const data = (await this.requestJson(
+				`https://crates.io/api/v1/crates/${encodePackageName("crates", packageName)}/${encodeURIComponent(version)}`,
+			)) as {
+				version?: {
+					repository?: unknown;
+					homepage?: unknown;
+					documentation?: unknown;
+				};
+			};
+			return {
+				repositoryUrl:
+					typeof data.version?.repository === "string"
+						? data.version.repository
+						: undefined,
+				homepageUrl:
+					typeof data.version?.homepage === "string"
+						? data.version.homepage
+						: typeof data.version?.documentation === "string"
+							? data.version.documentation
+							: undefined,
+			};
+		}
+		return {};
+	}
+
+	private async fetchReleaseNotes(
+		github: { owner: string; repo: string },
+		version: string,
+	): Promise<string | null> {
+		for (const tag of [`v${version}`, version]) {
+			try {
+				const data = (await this.requestJson(
+					`https://api.github.com/repos/${github.owner}/${github.repo}/releases/tags/${encodeURIComponent(tag)}`,
+				)) as { body?: unknown };
+				if (typeof data.body === "string") return data.body;
+			} catch {
+				// Try the next conventional tag without turning best-effort lookup into a failure.
+			}
+		}
+		return null;
+	}
+
+	private async fetchFirstSource(
+		github: { owner: string; repo: string },
+		paths: readonly string[],
+	): Promise<string | undefined> {
+		for (const branch of ["main", "master"]) {
+			for (const filePath of paths) {
+				try {
+					const source = await this.requestText(
+						`https://raw.githubusercontent.com/${github.owner}/${github.repo}/${branch}/${filePath}`,
+					);
+					return truncateSource(source);
+				} catch {
+					// Continue through conventional branches and filenames.
+				}
+			}
+		}
+		return undefined;
+	}
+}
+
+function repositoryUrl(value: unknown): string | undefined {
+	if (typeof value === "string") return normalizeRepositoryUrl(value);
+	if (value && typeof value === "object" && "url" in value) {
+		const url = value.url;
+		return typeof url === "string" ? normalizeRepositoryUrl(url) : undefined;
+	}
+	return undefined;
+}
+
+function normalizeRepositoryUrl(value: string): string {
+	return value
+		.replace(/^git\+/, "")
+		.replace(/^git@github\.com:/, "https://github.com/")
+		.replace(/\.git$/, "")
+		.replace(/\/$/, "");
+}
+
+function githubRepository(
+	value: string,
+): { owner: string; repo: string } | null {
+	try {
+		const url = new URL(value);
+		if (url.hostname.toLowerCase() !== "github.com") return null;
+		const parts = url.pathname.split("/").filter(Boolean);
+		if (parts.length < 2) return null;
+		return { owner: parts[0] ?? "", repo: parts[1] ?? "" };
+	} catch {
+		return null;
+	}
+}
+
+function truncateSource(value: string): string {
+	return value.length > MAX_SOURCE_CHARS
+		? `${value.slice(0, MAX_SOURCE_CHARS)}\n[truncated by depagent]`
+		: value;
+}
+
+function extractLinks(value: string): string[] {
+	return [...value.matchAll(/https?:\/\/[^\s)>\]]+/g)].map((match) =>
+		(match[0] ?? "").replace(/[.,;:]+$/, ""),
+	);
 }
 
 export const registryClients: Record<
