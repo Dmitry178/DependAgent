@@ -25,6 +25,8 @@ import type {
 	DependencyRecord,
 	MajorStrategy,
 	ManifestReport,
+	MigrationHints,
+	MigrationInfoMode,
 	OperationResult,
 	UpdateRule,
 	UpdateStrategy,
@@ -46,6 +48,7 @@ export interface OperationOptions {
 	targetMajor?: number;
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
+	migrationInfo?: MigrationInfoMode;
 }
 
 export interface RegistryLookup {
@@ -62,6 +65,12 @@ export interface RegistryLookup {
 		packageName: string,
 		version: string,
 	): Promise<{ peerDependencies: Record<string, string> }>;
+	getMigrationHints?(
+		ecosystem: DependencyRecord["ecosystem"],
+		packageName: string,
+		version: string,
+		mode: Exclude<MigrationInfoMode, "none">,
+	): Promise<MigrationHints>;
 }
 
 export class MajorStrategyRequiredError extends Error {
@@ -144,6 +153,8 @@ export class DepAgent {
 			options.compatibilityPolicy ??
 			repositoryConfig.compatibilityPolicy ??
 			"warn";
+		const migrationInfo =
+			options.migrationInfo ?? repositoryConfig.migrationInfo ?? "none";
 		const discoveryOptions: ManifestDiscoveryOptions = {
 			projectPath,
 			maxDepth: options.maxDepth,
@@ -261,6 +272,49 @@ export class DepAgent {
 			const candidates = latest.filter(
 				(item): item is NonNullable<typeof item> => item !== null,
 			);
+			const migrationHints = new Map<string, MigrationHints>();
+			const migrationLookup = this.registry.getMigrationHints;
+			if (
+				migrationInfo !== "none" &&
+				migrationLookup &&
+				(!mutate || options.allowMajor)
+			) {
+				await Promise.all(
+					candidates
+						.filter(
+							(item) =>
+								classifyUpdate(
+									item.dependency.currentVersion,
+									item.latestVersion,
+									item.dependency.ecosystem,
+								) === "major",
+						)
+						.map(async (item) => {
+							try {
+								const hints = await migrationLookup.call(
+									this.registry,
+									item.dependency.ecosystem,
+									item.dependency.packageName,
+									item.latestVersion,
+									migrationInfo,
+								);
+								migrationHints.set(item.dependency.packageName, hints);
+								for (const warning of hints.warnings ?? [])
+									warnings.push(
+										`Migration information for ${item.dependency.packageName}: ${warning}`,
+									);
+							} catch (error) {
+								warnings.push(
+									`Could not retrieve migration information for ${item.dependency.ecosystem} package "${item.dependency.packageName}": ${String(error)}`,
+								);
+							}
+						}),
+				);
+			}
+			const plannedCandidates = candidates.map((item) => ({
+				...item,
+				migrationHints: migrationHints.get(item.dependency.packageName),
+			}));
 			const proposedVersions = new Map(
 				dependencies.map((dependency) => [
 					dependency.packageName,
@@ -341,7 +395,7 @@ export class DepAgent {
 			const plan = planManifestUpdates(
 				reportPath,
 				adapter.ecosystem,
-				candidates,
+				plannedCandidates,
 			);
 			const report = plan.report;
 			let updatedSource = source;
