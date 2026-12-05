@@ -13,6 +13,7 @@ import {
 import type {
 	CompatibilityPolicy,
 	Ecosystem,
+	MigrationInfoMode,
 	UpdateRule,
 	UpdateStrategy,
 } from "./types.js";
@@ -45,6 +46,7 @@ interface RepositoryConfig {
 	maxDepth?: number;
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
+	migrationInfo?: MigrationInfoMode;
 }
 
 export interface ManifestDiscoveryOptions {
@@ -182,6 +184,8 @@ async function readConfig(
 		"rules",
 		"compatibility_policy",
 		"compatibilityPolicy",
+		"migration_info",
+		"migrationInfo",
 	]);
 	if (Object.keys(record).some((key) => !allowed.has(key))) {
 		throw new ManifestConfigurationError(
@@ -326,6 +330,19 @@ async function readConfig(
 				);
 			config.compatibilityPolicy = compatibilityPolicy;
 		}
+		const migrationInfo = record.migrationInfo ?? record.migration_info;
+		if (migrationInfo !== undefined) {
+			if (
+				migrationInfo !== "none" &&
+				migrationInfo !== "links" &&
+				migrationInfo !== "content"
+			)
+				throw new ManifestConfigurationError(
+					"CONFIG_INVALID",
+					"migration_info must be 'none', 'links', or 'content'",
+				);
+			config.migrationInfo = migrationInfo;
+		}
 	}
 	return { config, configPath, configContent: content, warnings };
 }
@@ -333,6 +350,7 @@ async function readConfig(
 export async function readRepositoryConfig(projectRoot: string): Promise<{
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
+	migrationInfo?: MigrationInfoMode;
 }> {
 	return (
 		await readConfig(projectRoot, {
