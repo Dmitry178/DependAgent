@@ -146,7 +146,10 @@ Status: Completed
 
 ## v0.2.5: AI assisted changelog and migration hints
 
-- [ ] AI assisted changelog and migration hints
+- [x] Extract repository, release, changelog, and migration URLs from registry metadata
+- [x] Add opt-in links and bounded changelog/release content
+- [x] Return structured migration hints for major updates
+- [x] Keep external source lookup disabled by default
 
 ## v0.2.6: Verify and rollback
 
