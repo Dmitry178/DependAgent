@@ -3,6 +3,7 @@ import type {
 	DependencyRecord,
 	MajorUpdatePath,
 	ManifestReport,
+	MigrationHints,
 	PlannedChange,
 	UpdateRecord,
 	UpdateStrategy,
@@ -14,6 +15,7 @@ export interface LatestDependency {
 	majorPath?: MajorUpdatePath;
 	strategy?: UpdateStrategy;
 	targetMajor?: number;
+	migrationHints?: MigrationHints;
 }
 
 export interface ManifestUpdatePlan {
@@ -49,6 +51,7 @@ export function planManifestUpdates(
 			majorPath: item.majorPath,
 			strategy: item.strategy,
 			targetMajor: item.targetMajor,
+			migrationHints: item.migrationHints,
 		};
 		const gap =
 			kind === "major"
