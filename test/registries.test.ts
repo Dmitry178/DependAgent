@@ -155,4 +155,28 @@ describe("registry service", () => {
 			peerDependencies: { core: "^2.0.0" },
 		});
 	});
+
+	it("returns repository and release links without fetching source content", async () => {
+		const calls: string[] = [];
+		const service = new RegistryService(1000, async (input) => {
+			calls.push(input);
+			return new Response(
+				JSON.stringify({
+					repository: "git+https://github.com/acme/widget.git",
+					homepage: "https://acme.example/widget",
+				}),
+				{ status: 200 },
+			);
+		});
+
+		await expect(
+			service.getMigrationHints("npm", "widget", "2.0.0", "links"),
+		).resolves.toMatchObject({
+			repositoryUrl: "https://github.com/acme/widget",
+			homepageUrl: "https://acme.example/widget",
+			releaseUrl: "https://github.com/acme/widget/releases/tag/v2.0.0",
+			changelogUrl: "https://github.com/acme/widget/blob/HEAD/CHANGELOG.md",
+		});
+		expect(calls).toEqual(["https://registry.npmjs.org/widget/2.0.0"]);
+	});
 });
