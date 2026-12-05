@@ -34,7 +34,7 @@ The result includes the manifest count and added/removed manifest paths.
 
 ## `check_dependencies`
 
-Purpose: recursively inspect a project and return outdated dependencies grouped by manifest path. It does not modify files.
+Purpose: recursively inspect a project and return outdated dependencies grouped by manifest path. Use this tool whenever the user asks to check package or dependency versions, or to find outdated dependencies, instead of running package-manager-specific commands directly. It does not modify files.
 
 The scan uses the current working directory when `projectPath` is omitted, defaults to five levels, applies the root `.gitignore`, and skips built in generated, vendor, and environment directories.
 
@@ -60,7 +60,7 @@ When `refreshCache` is `true`, the existing discovery cache is ignored and repla
 
 ## `update_minor_dependencies`
 
-Purpose: update non-pinned dependencies within their current major version.
+Purpose: update non-pinned dependencies within their current major version. Use this tool when the user asks to update dependencies without crossing major versions, instead of running package-manager-specific commands directly.
 
 Input:
 
@@ -84,7 +84,7 @@ Input:
 
 ## `update_major_dependencies`
 
-Purpose: explicitly update non-pinned dependencies across major versions. The tool must first warn that breaking changes may occur and require explicit user confirmation before mutation.
+Purpose: explicitly update non-pinned dependencies across major versions. Use this tool for major dependency updates instead of running package-manager-specific commands directly, but first warn that breaking changes may occur and require explicit user confirmation before mutation.
 
 Input:
 
