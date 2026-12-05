@@ -25,6 +25,12 @@ const input = {
 		.enum(["current-major", "next", "latest", "target-major"])
 		.optional(),
 	targetMajor: z.number().int().nonnegative().optional(),
+	migrationInfo: z
+		.enum(["none", "links", "content"])
+		.optional()
+		.describe(
+			"Migration information is opt-in. Use links for URLs or content only when the user asks for migration details.",
+		),
 	rules: z
 		.array(
 			z.object({
@@ -133,7 +139,7 @@ export function createMcpServer(): McpServer {
 	);
 	server.tool(
 		"check_dependencies",
-		"Recursively scan a project for outdated JavaScript, Python, Go, and Rust dependencies. Results are grouped by manifest path and divided into minor, major, and pinned updates. This tool never changes files.",
+		"Recursively scan a project for outdated JavaScript, Python, Go, and Rust dependencies. Results are grouped by manifest path and divided into minor, major, and pinned updates. This tool never changes files. Migration sources are not fetched unless migrationInfo is explicitly set to links or content.",
 		{
 			projectPath: z.string().optional(),
 			maxDepth: z.number().int().nonnegative().optional(),
@@ -162,7 +168,7 @@ export function createMcpServer(): McpServer {
 	);
 	server.tool(
 		"update_minor_dependencies",
-		"Update non-pinned dependencies within their current major version. Manifest formatting is preserved. Optionally synchronize lockfiles; failures are returned as warnings.",
+		"Update non-pinned dependencies within their current major version. Manifest formatting is preserved. Optionally synchronize lockfiles; failures are returned as warnings. Do not fetch migration sources unless the user explicitly asks for them.",
 		input,
 		async (args) =>
 			toolResponse(async () => {
@@ -181,7 +187,7 @@ export function createMcpServer(): McpServer {
 	);
 	server.tool(
 		"update_major_dependencies",
-		"Update non-pinned dependencies across major versions. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files.",
+		"Update non-pinned dependencies across major versions. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files. Migration sources are opt-in via migrationInfo; use content only when the user asks for migration details.",
 		majorInput,
 		async (args) => {
 			if (args.confirmMajor !== true) {
