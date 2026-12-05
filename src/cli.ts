@@ -9,6 +9,7 @@ import {
 import type {
 	CompatibilityPolicy,
 	MajorStrategy,
+	MigrationInfoMode,
 	OperationResult,
 	UpdateRecord,
 	UpdateRule,
@@ -84,6 +85,17 @@ function parseCompatibilityPolicy(
 	);
 }
 
+function parseMigrationInfo(
+	value: string | undefined,
+): MigrationInfoMode | undefined {
+	if (value === undefined) return undefined;
+	if (value === "none" || value === "links" || value === "content")
+		return value;
+	throw new Error(
+		`Invalid migration info mode: ${value}. Use 'none', 'links', or 'content'.`,
+	);
+}
+
 function parseRule(value: string): UpdateRule {
 	let parsed: unknown;
 	try {
@@ -126,6 +138,25 @@ function updateLine(item: UpdateRecord, suffix = ""): string {
 	return `  - ${item.packageName}: ${item.currentVersion} -> ${item.latestVersion}${suffix}`;
 }
 
+function printMigrationHints(item: UpdateRecord): void {
+	const hints = item.migrationHints;
+	if (!hints) return;
+	for (const [label, value] of [
+		["repository", hints.repositoryUrl],
+		["release", hints.releaseUrl],
+		["changelog", hints.changelogUrl],
+		["migration guide", hints.migrationGuideUrl],
+	] as const) {
+		if (value) console.log(`    ${label}: ${value}`);
+	}
+	if (hints.releaseNotes)
+		console.log(`    release notes:\n${hints.releaseNotes}`);
+	if (hints.changelogExcerpt)
+		console.log(`    changelog excerpt:\n${hints.changelogExcerpt}`);
+	if (hints.migrationGuideExcerpt)
+		console.log(`    migration guide excerpt:\n${hints.migrationGuideExcerpt}`);
+}
+
 async function requireProjectIndex(projectPath: string): Promise<string[]> {
 	const index = await readProjectIndex(projectPath);
 	if (!index)
@@ -157,6 +188,7 @@ function print(result: OperationResult, json: boolean): void {
 					` [major${item.strategy ? `, ${item.strategy}` : ""}${item.majorPath ? `, ${item.majorPath}` : ""}]`,
 				),
 			);
+		for (const item of manifest.major) printMigrationHints(item);
 		for (const item of manifest.pinned)
 			console.log(updateLine(item, " [pinned - skipped]"));
 		if (
@@ -218,6 +250,10 @@ export async function runCli(argv: string[]): Promise<void> {
 			"peer compatibility policy: warn or reject",
 		)
 		.option(
+			"--migration-info <mode>",
+			"major migration information: none, links, or content",
+		)
+		.option(
 			"--ignore <glob>",
 			"ignored glob",
 			(value, values: string[]) => [...values, value],
@@ -233,6 +269,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					ignore: string[];
 					cache?: boolean;
 					compatibilityPolicy?: string;
+					migrationInfo?: string;
 				},
 			) => {
 				const resolvedProjectPath = projectPath ?? process.cwd();
@@ -246,6 +283,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					compatibilityPolicy: parseCompatibilityPolicy(
 						options.compatibilityPolicy,
 					),
+					migrationInfo: parseMigrationInfo(options.migrationInfo),
 				});
 				print(result, Boolean(options.json));
 				process.exitCode = exitCodeForResult("check", result);
@@ -286,6 +324,10 @@ export async function runCli(argv: string[]): Promise<void> {
 			"--compatibility-policy <policy>",
 			"peer compatibility policy: warn or reject",
 		)
+		.option(
+			"--migration-info <mode>",
+			"major migration information: none, links, or content",
+		)
 		.action(
 			async (
 				packages: string[],
@@ -303,6 +345,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					syncLockfile?: boolean;
 					cache?: boolean;
 					compatibilityPolicy?: string;
+					migrationInfo?: string;
 				},
 			) => {
 				const manifestPaths = options.manifest ? [options.manifest] : undefined;
@@ -325,6 +368,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					compatibilityPolicy: parseCompatibilityPolicy(
 						options.compatibilityPolicy,
 					),
+					migrationInfo: parseMigrationInfo(options.migrationInfo),
 				});
 				print(result, false);
 				process.exitCode = exitCodeForResult("update", result);
