@@ -122,4 +122,42 @@ describe("dependagent engine", () => {
 		expect(result.changes).toHaveLength(0);
 		expect(await fs.readFile(manifest, "utf8")).toContain('"plugin":"^1.0.0"');
 	});
+
+	it("only requests migration hints when explicitly enabled", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-migration-"),
+		);
+		await fs.writeFile(
+			path.join(root, "package.json"),
+			'{"dependencies":{"alpha":"^1.0.0"}}\n',
+		);
+		let lookups = 0;
+		const registry = {
+			getLatest: async () => "2.0.0",
+			getMigrationHints: async () => {
+				lookups += 1;
+				return {
+					repositoryUrl: "https://github.com/acme/alpha",
+					releaseUrl: "https://github.com/acme/alpha/releases/tag/v2.0.0",
+				};
+			},
+		};
+
+		const withoutHints = await new DepAgent(registry).check({
+			projectPath: root,
+			noCache: true,
+		});
+		expect(lookups).toBe(0);
+		expect(withoutHints.manifests[0]?.major[0]?.migrationHints).toBeUndefined();
+
+		const withLinks = await new DepAgent(registry).check({
+			projectPath: root,
+			noCache: true,
+			migrationInfo: "links",
+		});
+		expect(lookups).toBe(1);
+		expect(
+			withLinks.manifests[0]?.major[0]?.migrationHints?.releaseUrl,
+		).toContain("releases/tag/v2.0.0");
+	});
 });
