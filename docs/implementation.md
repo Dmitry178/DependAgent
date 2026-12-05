@@ -160,14 +160,15 @@ Status: Completed
 
 ### Phase 2.5: AI assisted changelog and migration hints
 
-Status: Planned
+Status: Completed
 
-- Retrieve release and changelog metadata for major updates.
+- Retrieve release and changelog metadata for major updates only.
 - Extract GitHub repository, release, and changelog URLs from registry metadata.
-- Add links to GitHub Releases, CHANGELOG files, and migration guides to MCP responses.
-- Return structured breaking change and migration hint fields for AI agents.
-- Keep external changelog retrieval timeout bound and best effort.
-- Return warnings when changelog or release information is unavailable.
+- Add opt-in links to GitHub Releases, CHANGELOG files, and migration guides to CLI and MCP responses.
+- Return structured migration hint fields for AI agents.
+- Keep external changelog retrieval timeout bound, size-limited, and best effort.
+- Keep migration lookup disabled by default; use `migration_info = "none"`, `"links"`, or `"content"` to control it.
+- Return warnings when an explicitly requested migration source is unavailable.
 
 ### Phase 2.6: Verify and rollback
 
