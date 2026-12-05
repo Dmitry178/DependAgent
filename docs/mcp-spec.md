@@ -51,7 +51,8 @@ Input:
 	"includeAll": "boolean, optional",
 	"strategy": "string, optional",
 	"targetMajor": "number, optional",
-	"rules": "array, optional"
+	"rules": "array, optional",
+	"migrationInfo": "\"none\" | \"links\" | \"content\", optional; defaults to \"none\""
 }
 ```
 
@@ -76,7 +77,8 @@ Input:
 	"refreshIndex": "boolean, optional",
 	"strategy": "string, optional",
 	"targetMajor": "number, optional",
-	"rules": "array, optional"
+	"rules": "array, optional",
+	"migrationInfo": "\"none\" | \"links\" | \"content\", optional; defaults to \"none\""
 }
 ```
 
@@ -100,6 +102,7 @@ Input:
 	"strategy": "\"current-major\" | \"next\" | \"latest\" | \"target-major\", optional",
 	"targetMajor": "number, optional",
 	"rules": "array of manifest/package-scoped update rules, optional",
+	"migrationInfo": "\"none\" | \"links\" | \"content\", optional; defaults to \"none\"",
 	"confirmMajor": "boolean, required for execution",
 	"majorStrategy": "\"next\" | \"latest\", required when the major gap is greater than one"
 }
