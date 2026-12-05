@@ -153,3 +153,23 @@ All notable changes to DepAgent are documented in this file.
 - Made CLI `check` and `update` use the saved project index.
 - Added MCP `index_dependencies` and automatic first-use indexing.
 - Added MCP `refreshIndex` support for repositories with newly added manifests.
+
+## v0.2.4 Peer dependency compatibility analysis
+
+- Added npm peer dependency metadata lookup for exact proposed package versions.
+- Added compatibility analysis between proposed dependency versions and peer ranges.
+- Added structured compatibility issues to operation results.
+- Added compatibility warnings to CLI and MCP responses.
+- Added `warn` and `reject` compatibility policies.
+- Added `compatibility_policy` project configuration.
+- Added CLI `--compatibility-policy` and MCP `compatibilityPolicy` controls.
+- Kept optional npm peer dependencies out of compatibility conflicts.
+- Added compatibility analysis and mutation-blocking tests.
+
+## v0.2.5 AI assisted changelog and migration hints
+
+- Added opt-in migration information lookup for major updates.
+- Added links to repositories, releases, changelogs, and migration guides.
+- Added bounded release notes and changelog content retrieval.
+- Disabled external migration source lookup by default.
+- Added `migrationInfo` MCP and `--migration-info` CLI controls.
