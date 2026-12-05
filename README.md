@@ -173,6 +173,8 @@ Useful options:
 --no-cache                    Refresh manifest discovery
 --strategy <strategy>         current-major, next, latest, or target-major
 --target-major <number>       Target major line
+--compatibility-policy <mode> warn or reject peer conflicts
+--migration-info <mode>       none, links, or content for major updates
 ```
 
 ## Discovery and configuration
@@ -187,6 +189,8 @@ running `depagent init`:
 ```toml
 max_depth = 5
 ignore_patterns = ["examples/**"]
+compatibility_policy = "warn"
+migration_info = "none"
 
 [[rules]]
 manifest_path = "apps/web/package.json"
@@ -212,6 +216,10 @@ removing dependency files. MCP also supports `refreshIndex: true`.
 - `check` and `--dry-run` do not write manifests or lockfiles.
 - Lockfile failures are returned as warnings and do not undo a successful
   manifest update.
+- Peer compatibility conflicts are warnings by default; set
+  `compatibility_policy = "reject"` to block conflicting mutations.
+- Migration source lookup is disabled by default. Use `migration_info = "links"`
+  or `"content"` only when migration details are requested.
 
 For Go modules, different `0.x` minor lines are treated as major-risk
 updates:
@@ -236,6 +244,10 @@ The server exposes:
   major version;
 - `update_major_dependencies` – preview and, after confirmation, apply major
   updates.
+
+All MCP tools accept `migrationInfo`: `none` (default), `links`, or `content`.
+Migration sources are not fetched unless this is explicitly enabled. Use
+`content` only when the user asks for breaking-change or migration details.
 
 The simplest client configuration is:
 
