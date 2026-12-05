@@ -9,6 +9,19 @@ export type UpdateStrategy =
 	| "target-major";
 export type MajorUpdatePath = "direct" | "stepped";
 export type CompatibilityPolicy = "warn" | "reject";
+export type MigrationInfoMode = "none" | "links" | "content";
+
+export interface MigrationHints {
+	repositoryUrl?: string;
+	homepageUrl?: string;
+	releaseUrl?: string;
+	changelogUrl?: string;
+	migrationGuideUrl?: string;
+	releaseNotes?: string;
+	changelogExcerpt?: string;
+	migrationGuideExcerpt?: string;
+	warnings?: string[];
+}
 
 export interface UpdateRule {
 	manifestPath: string;
@@ -34,6 +47,7 @@ export interface UpdateRecord extends DependencyRecord {
 	availableStrategies?: MajorStrategy[];
 	strategy?: UpdateStrategy;
 	targetMajor?: number;
+	migrationHints?: MigrationHints;
 }
 
 export interface PlannedChange {
