@@ -130,6 +130,7 @@ export async function initializeProject(
 				"max_depth = 5",
 				"ignore_patterns = []",
 				'compatibility_policy = "warn"',
+				'migration_info = "none"',
 				"",
 			].join("\n"),
 			"utf8",
