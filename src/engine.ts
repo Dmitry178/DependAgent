@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { adapters } from "./adapters.js";
@@ -6,6 +7,7 @@ import {
 	resolveLockfileScope,
 	runLockfile,
 } from "./lockfiles.js";
+import { writeDiagnosticsLog } from "./logs.js";
 import {
 	discoverCachedManifests,
 	type ManifestDiscoveryOptions,
@@ -19,6 +21,11 @@ import {
 	selectVersionForStrategy,
 	semverSatisfies,
 } from "./semver.js";
+import {
+	createSnapshot,
+	removeSnapshot,
+	restoreSnapshot,
+} from "./snapshots.js";
 import type {
 	CompatibilityIssue,
 	CompatibilityPolicy,
@@ -30,6 +37,7 @@ import type {
 	OperationResult,
 	UpdateRule,
 	UpdateStrategy,
+	VerificationResult,
 } from "./types.js";
 
 export interface OperationOptions {
@@ -49,6 +57,9 @@ export interface OperationOptions {
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
 	migrationInfo?: MigrationInfoMode;
+	testCommand?: string;
+	rollback?: boolean;
+	writeLog?: boolean;
 }
 
 export interface RegistryLookup {
@@ -129,17 +140,137 @@ export class DepAgent {
 	) {}
 
 	async check(options: OperationOptions = {}): Promise<OperationResult> {
-		return this.run(
-			{ ...options, allowMajor: true, syncLockfile: false },
-			false,
-		);
+		try {
+			return await this.run(
+				{ ...options, allowMajor: true, syncLockfile: false },
+				false,
+			);
+		} catch (error) {
+			if (options.writeLog !== false) {
+				const logPath = await writeThrownLog(
+					path.resolve(options.projectPath ?? process.cwd()),
+					"check",
+					error,
+				);
+				if (logPath && error instanceof Error)
+					error.message += ` Diagnostics: ${logPath}`;
+			}
+			throw error;
+		}
 	}
 
 	async update(options: OperationOptions = {}): Promise<OperationResult> {
-		return this.run(
-			{ ...options, syncLockfile: options.syncLockfile ?? true },
-			true,
+		try {
+			if (options.testCommand && options.allowMajor && !options.dryRun)
+				return await this.updateWithVerification(options);
+			return await this.run(
+				{ ...options, syncLockfile: options.syncLockfile ?? true },
+				true,
+			);
+		} catch (error) {
+			if (options.writeLog !== false) {
+				const logPath = await writeThrownLog(
+					path.resolve(options.projectPath ?? process.cwd()),
+					"update",
+					error,
+				);
+				if (logPath && error instanceof Error)
+					error.message += ` Diagnostics: ${logPath}`;
+			}
+			throw error;
+		}
+	}
+
+	private async updateWithVerification(
+		options: OperationOptions,
+	): Promise<OperationResult> {
+		const projectPath = path.resolve(options.projectPath ?? process.cwd());
+		const testCommand = options.testCommand;
+		if (!testCommand) throw new Error("Verification command is required.");
+		const discovery = await discoverCachedManifests({
+			projectPath,
+			maxDepth: options.maxDepth,
+			ignorePatterns: options.ignorePatterns ?? [],
+			manifestPaths: options.manifestPaths,
+			noCache: options.noCache,
+		});
+		const snapshot = await createSnapshot(
+			projectPath,
+			options.manifestPaths ?? discovery.manifestPaths,
 		);
+		let result: OperationResult = {
+			projectPath,
+			discoveredManifests: 0,
+			manifests: [],
+			changes: [],
+			warnings: [],
+		};
+		try {
+			const checked = await this.check({
+				...options,
+				testCommand: undefined,
+				allowMajor: true,
+				dryRun: false,
+				writeLog: false,
+			});
+			const majorUpdates = checked.manifests.flatMap((manifest) =>
+				manifest.major.map((update) => ({
+					manifestPath: manifest.path,
+					packageName: update.packageName,
+				})),
+			);
+			const minor = await this.run(
+				{
+					...options,
+					testCommand: undefined,
+					allowMajor: false,
+					writeLog: false,
+				},
+				true,
+			);
+			result = minor;
+			for (const update of majorUpdates) {
+				const one = await this.run(
+					{
+						...options,
+						testCommand: undefined,
+						manifestPaths: [update.manifestPath],
+						packages: [update.packageName],
+						allowMajor: true,
+						writeLog: false,
+					},
+					true,
+				);
+				result = mergeResults(result, one);
+				const verification = await runVerificationCommand(
+					testCommand,
+					projectPath,
+				);
+				if (!verification.success) {
+					const rolledBack = options.rollback === true;
+					if (rolledBack) await restoreSnapshot(snapshot);
+					result.verification = {
+						...verification,
+						packageName: update.packageName,
+						manifestPath: update.manifestPath,
+						rolledBack,
+						snapshotPath: snapshot.directory,
+					};
+					return attachLog(projectPath, "update", result);
+				}
+			}
+			result.verification = {
+				command: testCommand,
+				success: true,
+				rolledBack: false,
+				snapshotPath: snapshot.directory,
+			};
+			await removeSnapshot(snapshot);
+			return attachLog(projectPath, "update", result);
+		} catch (error) {
+			if (options.rollback === true) await restoreSnapshot(snapshot);
+			throw error;
+		}
 	}
 
 	private async run(
@@ -433,7 +564,7 @@ export class DepAgent {
 			)
 				manifests.push(report);
 		}
-		return {
+		const result: OperationResult = {
 			projectPath,
 			discoveredManifests: discovery.manifests.length,
 			manifests,
@@ -441,6 +572,9 @@ export class DepAgent {
 			warnings,
 			compatibility,
 		};
+		return options.writeLog === false
+			? result
+			: attachLog(projectPath, mutate ? "update" : "check", result);
 	}
 
 	private async resolveSyncScope(manifestPath: string): Promise<LockfileScope> {
@@ -454,4 +588,118 @@ export class DepAgent {
 	): Promise<void> {
 		await runLockfile(scope, projectPath, warnings);
 	}
+}
+
+function mergeResults(
+	left: OperationResult,
+	right: OperationResult,
+): OperationResult {
+	return {
+		projectPath: left.projectPath,
+		discoveredManifests: Math.max(
+			left.discoveredManifests,
+			right.discoveredManifests,
+		),
+		manifests: [...left.manifests, ...right.manifests],
+		changes: [...left.changes, ...right.changes],
+		warnings: [...left.warnings, ...right.warnings],
+		compatibility: [
+			...(left.compatibility ?? []),
+			...(right.compatibility ?? []),
+		],
+	};
+}
+
+async function attachLog(
+	projectPath: string,
+	command: "check" | "update",
+	result: OperationResult,
+): Promise<OperationResult> {
+	try {
+		const logPath = await writeDiagnosticsLog(projectPath, command, result);
+		return logPath ? { ...result, logPath } : result;
+	} catch (error) {
+		return {
+			...result,
+			warnings: [
+				...result.warnings,
+				`Could not write diagnostics log: ${String(error)}`,
+			],
+		};
+	}
+}
+
+async function writeThrownLog(
+	projectPath: string,
+	command: "check" | "update",
+	error: unknown,
+): Promise<string | undefined> {
+	try {
+		return await writeDiagnosticsLog(projectPath, command, {
+			projectPath,
+			discoveredManifests: 0,
+			manifests: [],
+			changes: [],
+			warnings: [String(error)],
+		});
+	} catch {
+		// Preserve the original operation error when log storage is unavailable.
+		return undefined;
+	}
+}
+
+async function runVerificationCommand(
+	command: string,
+	projectPath: string,
+): Promise<
+	Omit<
+		VerificationResult,
+		"packageName" | "manifestPath" | "rolledBack" | "snapshotPath"
+	>
+> {
+	return new Promise((resolve) => {
+		const child = spawn(command, {
+			cwd: projectPath,
+			shell: true,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		let stdout = "";
+		let stderr = "";
+		child.stdout?.on("data", (chunk: Buffer) => {
+			stdout += chunk.toString();
+		});
+		child.stderr?.on("data", (chunk: Buffer) => {
+			stderr += chunk.toString();
+		});
+		const timer = setTimeout(() => {
+			child.kill("SIGTERM");
+			resolve({
+				command,
+				success: false,
+				exitCode: null,
+				stdout,
+				stderr: `${stderr}\nVerification command timed out after 120 seconds.`,
+			});
+		}, 120_000);
+		child.on("error", (error) => {
+			clearTimeout(timer);
+			resolve({
+				command,
+				success: false,
+				exitCode: null,
+				stdout,
+				stderr: `${stderr}\n${String(error)}`,
+			});
+		});
+		child.on("close", (code) => {
+			clearTimeout(timer);
+			resolve({
+				command,
+				success: code === 0,
+				exitCode: code,
+				stdout,
+				stderr,
+			});
+		});
+	});
 }
