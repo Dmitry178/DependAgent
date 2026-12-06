@@ -163,11 +163,11 @@ Status: Completed
 
 ## v0.2.7: Supply-chain cooldown
 
-- [ ] Add the CLI `--cooldown <days>` option
-- [ ] Add an equivalent MCP parameter
-- [ ] Read publication timestamps from registry metadata
-- [ ] Exclude versions published less than the configured number of days ago
-- [ ] Explain cooldown exclusions in CLI and MCP reports
+- [x] Add the CLI `--cooldown <days>` option
+- [x] Add an equivalent MCP parameter
+- [x] Read publication timestamps from registry metadata
+- [x] Exclude versions published less than the configured number of days ago
+- [x] Explain cooldown exclusions in CLI and MCP reports
 
 ## v0.2.8: CI-friendly output
 
