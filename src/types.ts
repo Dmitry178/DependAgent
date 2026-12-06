@@ -70,6 +70,20 @@ export interface OperationResult {
 	changes: string[];
 	warnings: string[];
 	compatibility?: CompatibilityIssue[];
+	verification?: VerificationResult;
+	logPath?: string;
+}
+
+export interface VerificationResult {
+	command: string;
+	success: boolean;
+	packageName?: string;
+	manifestPath?: string;
+	exitCode?: number | null;
+	stdout?: string;
+	stderr?: string;
+	rolledBack: boolean;
+	snapshotPath?: string;
 }
 
 export interface CompatibilityIssue {
