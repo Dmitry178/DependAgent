@@ -104,7 +104,9 @@ Input:
 	"rules": "array of manifest/package-scoped update rules, optional",
 	"migrationInfo": "\"none\" | \"links\" | \"content\", optional; defaults to \"none\"",
 	"confirmMajor": "boolean, required for execution",
-	"majorStrategy": "\"next\" | \"latest\", required when the major gap is greater than one"
+	"majorStrategy": "\"next\" | \"latest\", required when the major gap is greater than one",
+	"testCommand": "string, optional; explicitly runs after each major update",
+	"rollback": "boolean, optional; explicitly enables snapshot restoration"
 }
 ```
 
@@ -164,7 +166,16 @@ Rules allow one MCP operation to use different policies in a monorepository:
 		}
 	],
 	"changes": [],
-	"warnings": []
+	"warnings": [],
+	"logPath": "string, optional",
+	"verification": {
+		"command": "string",
+		"success": "boolean",
+		"packageName": "string, optional",
+		"manifestPath": "string, optional",
+		"rolledBack": "boolean",
+		"snapshotPath": "string, optional"
+	}
 }
 ```
 
