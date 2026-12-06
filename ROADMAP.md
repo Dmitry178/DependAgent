@@ -153,22 +153,39 @@ Status: Completed
 
 ## v0.2.6: Verify and rollback
 
-- [ ] Sequential major updates with test command
-- [ ] Automatic restore and rollback
+- [x] Add CLI and MCP verification and rollback options
+- [x] Run major updates sequentially with verification after each update
+- [x] Capture verification output, exit codes, and timeouts
+- [x] Store project-local snapshots with monorepository path preservation
+- [x] Stop after failed verification and optionally restore manifests and lockfiles
+- [x] Retain failed snapshots and write detailed warnings and errors to log files
+- [x] Keep output concise and add integration coverage for verification and rollback
 
-## v0.3.x Containers and CI and CD
+## v0.2.7: Supply-chain cooldown
 
-Status: Planned
+- [ ] Add the CLI `--cooldown <days>` option
+- [ ] Add an equivalent MCP parameter
+- [ ] Read publication timestamps from registry metadata
+- [ ] Exclude versions published less than the configured number of days ago
+- [ ] Explain cooldown exclusions in CLI and MCP reports
 
-- [ ] Dockerfile and Docker Compose support
-- [ ] GitHub Actions workflow dependency support
-- [ ] Docker Hub, GHCR, and GitHub release and tag integrations
+## v0.2.8: CI-friendly output
 
-## Future
+- [ ] Provide stable machine-readable output for check and update operations
+- [ ] Document CI exit codes and warning handling
+- [ ] Include diagnostics, verification, compatibility, and rollback results
+- [ ] Add CI integration tests
 
-Status: Planned
+## v0.2.9: Docker manifests
 
-- [ ] Supply chain cooldown filtering
+- [ ] Add Dockerfile support for image references and tags
+- [ ] Add Docker Compose support for image references in services
+- [ ] Preserve YAML formatting, comments, anchors, and unrelated configuration
+- [ ] Add Docker Hub and GHCR registry clients for image tag lookup
+- [ ] Add pinned image digest handling
+- [ ] Add source-preserving Dockerfile and Compose update tests
+
+## Future: Enterprise ecosystems
+
 - [ ] Maven, Gradle Kotlin DSL, and .NET project support
-- [ ] Additional registries and enterprise authentication
-- [ ] Configurable policies and organization wide rules
+- [ ] Additional enterprise ecosystems and registry integrations
