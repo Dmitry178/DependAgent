@@ -117,6 +117,7 @@ Useful options:
 --depth <number>       Maximum discovery depth (default: 5)
 --ignore <glob>        Ignore a path; can be repeated
 --no-cache             Refresh manifest discovery
+--cooldown <days>      Exclude versions published within this many days
 ```
 
 `check` reads manifest paths from `.depagent/index.json`. Use `check --all` to
@@ -199,6 +200,7 @@ Useful options:
 --migration-info <mode>       none, links, or content for major updates
 --test-cmd <command>          Run a verification command after each major update
 --rollback                    Restore the snapshot after failed verification
+--cooldown <days>              Exclude versions published within this many days
 ```
 
 Warnings and errors are written to
@@ -219,6 +221,7 @@ max_depth = 5
 ignore_patterns = ["examples/**"]
 compatibility_policy = "warn"
 migration_info = "none"
+# cooldown_days = 7
 
 [[rules]]
 manifest_path = "apps/web/package.json"
@@ -227,6 +230,9 @@ strategy = "current-major"
 ```
 
 Command and tool options take precedence over repository configuration.
+Cooldown applies to major, minor, and patch releases. Versions published
+within the configured number of days are excluded from selection and reported
+in the operation result.
 Manifest paths must be relative to the project and remain inside it.
 
 The project manifest index is stored in `.depagent/index.json`. Run
@@ -280,6 +286,8 @@ The server exposes:
 All MCP tools accept `migrationInfo`: `none` (default), `links`, or `content`.
 Migration sources are not fetched unless this is explicitly enabled. Use
 `content` only when the user asks for breaking-change or migration details.
+All MCP check and update tools also accept `cooldownDays`, which excludes
+recent major, minor, and patch releases.
 
 The `update_major_dependencies` tool also accepts `testCommand` and
 `rollback`. `testCommand` runs after each major update; `rollback: true`
