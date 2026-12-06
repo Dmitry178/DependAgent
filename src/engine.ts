@@ -29,6 +29,7 @@ import {
 import type {
 	CompatibilityIssue,
 	CompatibilityPolicy,
+	CooldownExclusion,
 	DependencyRecord,
 	MajorStrategy,
 	ManifestReport,
@@ -60,6 +61,7 @@ export interface OperationOptions {
 	testCommand?: string;
 	rollback?: boolean;
 	writeLog?: boolean;
+	cooldownDays?: number;
 }
 
 export interface RegistryLookup {
@@ -71,6 +73,10 @@ export interface RegistryLookup {
 		ecosystem: DependencyRecord["ecosystem"],
 		packageName: string,
 	): Promise<string[]>;
+	getPublicationDates?(
+		ecosystem: DependencyRecord["ecosystem"],
+		packageName: string,
+	): Promise<Record<string, string>>;
 	getMetadata?(
 		ecosystem: DependencyRecord["ecosystem"],
 		packageName: string,
@@ -286,6 +292,9 @@ export class DepAgent {
 			"warn";
 		const migrationInfo =
 			options.migrationInfo ?? repositoryConfig.migrationInfo ?? "none";
+		const cooldownDays =
+			options.cooldownDays ?? repositoryConfig.cooldownDays ?? 0;
+		const cooldownExclusions: CooldownExclusion[] = [];
 		const discoveryOptions: ManifestDiscoveryOptions = {
 			projectPath,
 			maxDepth: options.maxDepth,
@@ -324,10 +333,57 @@ export class DepAgent {
 			const latest = await Promise.all(
 				filtered.map(async (dependency) => {
 					try {
-						const latestVersion = await this.registry.getLatest(
+						const registryLatest = await this.registry.getLatest(
 							dependency.ecosystem,
 							dependency.packageName,
 						);
+						let latestVersion = registryLatest;
+						let versions: string[] | undefined;
+						if (cooldownDays > 0) {
+							const dates =
+								(await this.registry.getPublicationDates?.(
+									dependency.ecosystem,
+									dependency.packageName,
+								)) ?? {};
+							versions = this.registry.getVersions
+								? await this.registry.getVersions(
+										dependency.ecosystem,
+										dependency.packageName,
+									)
+								: [registryLatest];
+							const cutoff = Date.now() - cooldownDays * 86_400_000;
+							const recent = new Set<string>();
+							versions = versions.filter((version) => {
+								const timestamp = dates[version];
+								if (
+									timestamp &&
+									Number.isFinite(Date.parse(timestamp)) &&
+									Date.parse(timestamp) > cutoff
+								) {
+									recent.add(version);
+									cooldownExclusions.push({
+										manifestPath: path
+											.relative(projectPath, filePath)
+											.split(path.sep)
+											.join("/"),
+										packageName: dependency.packageName,
+										version,
+										publishedAt: timestamp,
+									});
+									return false;
+								}
+								return true;
+							});
+							const semver = await import("semver");
+							const eligible = versions.filter((version) =>
+								semver.default.valid(version),
+							);
+							if (eligible.length)
+								latestVersion =
+									eligible.sort(semver.default.rcompare)[0] ?? registryLatest;
+							else if (recent.has(registryLatest))
+								latestVersion = dependency.currentVersion;
+						}
 						const gap = majorVersionGap(
 							dependency.currentVersion,
 							latestVersion,
@@ -349,10 +405,11 @@ export class DepAgent {
 							const selection = selectVersionForStrategy(
 								dependency.currentVersion,
 								latestVersion,
-								await this.registry.getVersions(
-									dependency.ecosystem,
-									dependency.packageName,
-								),
+								versions ??
+									(await this.registry.getVersions(
+										dependency.ecosystem,
+										dependency.packageName,
+									)),
 								strategy,
 								targetMajor,
 								dependency.ecosystem,
@@ -570,6 +627,11 @@ export class DepAgent {
 			manifests,
 			changes,
 			warnings,
+			cooldownExclusions: cooldownExclusions.sort((a, b) =>
+				`${a.manifestPath}:${a.packageName}:${a.version}`.localeCompare(
+					`${b.manifestPath}:${b.packageName}:${b.version}`,
+				),
+			),
 			compatibility,
 		};
 		return options.writeLog === false
