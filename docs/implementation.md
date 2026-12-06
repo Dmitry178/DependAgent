@@ -189,8 +189,10 @@ Status: Completed
 
 - Add the CLI option `--cooldown <days>`.
 - Add an equivalent MCP parameter.
+- Add the `cooldown_days` project setting in `.depagent/config.toml`; CLI and MCP values override it.
+- Include a commented `cooldown_days` example in the file created by `depagent init`.
 - Read publication timestamps from registry metadata.
-- Exclude versions published less than the configured number of days ago.
+- Exclude versions published less than the configured number of days ago for major, minor, and patch releases.
 - Explain cooldown exclusions in CLI and MCP reports.
 
 ### Phase 2.8: CI-friendly output
