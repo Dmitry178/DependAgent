@@ -160,4 +160,133 @@ describe("dependagent engine", () => {
 			withLinks.manifests[0]?.major[0]?.migrationHints?.releaseUrl,
 		).toContain("releases/tag/v2.0.0");
 	});
+
+	it("verifies major updates one at a time and removes a successful snapshot", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-verify-"),
+		);
+		const manifest = path.join(root, "package.json");
+		await fs.writeFile(
+			manifest,
+			'{"dependencies":{"alpha":"^1.0.0","beta":"^1.0.0"}}\n',
+		);
+		const result = await new DepAgent({
+			getLatest: async () => "2.0.0",
+		}).update({
+			projectPath: root,
+			allowMajor: true,
+			majorStrategy: "latest",
+			syncLockfile: false,
+			noCache: true,
+			testCommand: 'node -e "process.exit(0)"',
+			rollback: true,
+		});
+		expect(result.verification?.success).toBe(true);
+		expect(result.changes).toHaveLength(2);
+		expect(await fs.readFile(manifest, "utf8")).toContain('"alpha":"^2.0.0"');
+		await expect(
+			fs.access(result.verification?.snapshotPath ?? ""),
+		).rejects.toThrow();
+	});
+
+	it("restores all manifests when verification fails", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-rollback-"),
+		);
+		const manifest = path.join(root, "package.json");
+		const original = '{"dependencies":{"alpha":"^1.0.0","beta":"^1.0.0"}}\n';
+		await fs.writeFile(manifest, original);
+		const result = await new DepAgent({
+			getLatest: async () => "2.0.0",
+		}).update({
+			projectPath: root,
+			allowMajor: true,
+			majorStrategy: "latest",
+			syncLockfile: false,
+			noCache: true,
+			testCommand: 'node -e "process.exit(1)"',
+			rollback: true,
+		});
+		expect(result.verification?.success).toBe(false);
+		expect(result.verification?.rolledBack).toBe(true);
+		expect(await fs.readFile(manifest, "utf8")).toBe(original);
+		await expect(
+			fs.access(result.verification?.snapshotPath ?? ""),
+		).resolves.toBeUndefined();
+	});
+
+	it("keeps same-named manifests separate in a monorepository snapshot", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-monorepo-snapshot-"),
+		);
+		const frontend = path.join(root, "frontend", "package.json");
+		const backend = path.join(root, "backend", "package.json");
+		await fs.mkdir(path.dirname(frontend), { recursive: true });
+		await fs.mkdir(path.dirname(backend), { recursive: true });
+		await fs.writeFile(frontend, '{"dependencies":{"alpha":"^1.0.0"}}\n');
+		await fs.writeFile(backend, '{"dependencies":{"beta":"^1.0.0"}}\n');
+		const result = await new DepAgent({
+			getLatest: async () => "2.0.0",
+		}).update({
+			projectPath: root,
+			allowMajor: true,
+			majorStrategy: "latest",
+			syncLockfile: false,
+			noCache: true,
+			testCommand: 'node -e "process.exit(1)"',
+			rollback: true,
+		});
+		const snapshotPath = result.verification?.snapshotPath;
+		expect(snapshotPath).toBeDefined();
+		const metadata = JSON.parse(
+			await fs.readFile(path.join(snapshotPath ?? "", "snapshot.json"), "utf8"),
+		) as { entries: Array<{ relativePath: string }> };
+		expect(metadata.entries.map((entry) => entry.relativePath)).toEqual(
+			expect.arrayContaining(["backend/package.json", "frontend/package.json"]),
+		);
+		expect(await fs.readFile(frontend, "utf8")).toContain('"alpha":"^1.0.0"');
+		expect(await fs.readFile(backend, "utf8")).toContain('"beta":"^1.0.0"');
+	});
+
+	it("keeps partial progress when rollback is not enabled", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-partial-"),
+		);
+		const manifest = path.join(root, "package.json");
+		await fs.writeFile(
+			manifest,
+			'{"dependencies":{"alpha":"^1.0.0","beta":"^1.0.0"}}\n',
+		);
+		const result = await new DepAgent({
+			getLatest: async () => "2.0.0",
+		}).update({
+			projectPath: root,
+			allowMajor: true,
+			majorStrategy: "latest",
+			syncLockfile: false,
+			noCache: true,
+			testCommand: 'node -e "process.exit(1)"',
+		});
+		expect(result.verification?.rolledBack).toBe(false);
+		const source = await fs.readFile(manifest, "utf8");
+		expect(source).toContain('"alpha":"^2.0.0"');
+		expect(source).toContain('"beta":"^1.0.0"');
+	});
+
+	it("writes registry errors to a persistent diagnostics log", async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "dependagent-logs-"));
+		await fs.writeFile(
+			path.join(root, "package.json"),
+			'{"dependencies":{"alpha":"^1.0.0"}}\n',
+		);
+		const result = await new DepAgent({
+			getLatest: async () => {
+				throw new Error("registry unavailable");
+			},
+		}).check({ projectPath: root, noCache: true });
+		expect(result.logPath).toContain(".depagent/logs/");
+		expect(await fs.readFile(result.logPath ?? "", "utf8")).toContain(
+			"registry unavailable",
+		);
+	});
 });
