@@ -181,3 +181,9 @@ All notable changes to DepAgent are documented in this file.
 - Added opt-in restoration of manifests and lockfiles after failed verification.
 - Added CLI and MCP verification and rollback parameters.
 - Added persistent operation diagnostics under `.depagent/logs/`.
+
+## v0.2.7 Supply-chain cooldown
+
+- Added cooldown filtering for recently published versions across all update types.
+- Added CLI, MCP, and TOML configuration support.
+- Added publication-date reporting for excluded versions.
