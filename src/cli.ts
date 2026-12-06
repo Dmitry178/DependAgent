@@ -200,14 +200,30 @@ function print(result: OperationResult, json: boolean): void {
 	}
 	for (const change of result.changes) console.log(`Changed: ${change}`);
 	if (result.warnings.length) {
-		console.error("\nWarnings:");
-		for (const warning of result.warnings) console.error(`- ${warning}`);
+		console.error(
+			`\nCompleted with ${result.warnings.length} warning(s) or error(s).`,
+		);
 	}
 	if (result.compatibility?.length) {
 		console.error("\nCompatibility:");
 		for (const issue of result.compatibility)
 			console.error(`- ${issue.message}`);
 	}
+	if (result.verification) {
+		const verification = result.verification;
+		console.log(
+			`\nVerification: ${verification.success ? "passed" : "failed"} (${verification.command})`,
+		);
+		if (verification.packageName)
+			console.log(`Package: ${verification.packageName}`);
+		if (verification.rolledBack) console.log("Rollback: completed");
+		else if (!verification.success)
+			console.log(`Snapshot: ${verification.snapshotPath ?? "retained"}`);
+		if (verification.stdout) console.log(`stdout:\n${verification.stdout}`);
+		if (verification.stderr) console.error(`stderr:\n${verification.stderr}`);
+	}
+	if (result.logPath)
+		console.error(`\nDiagnostics were recorded. Details: ${result.logPath}`);
 }
 
 export async function runCli(argv: string[]): Promise<void> {
@@ -319,6 +335,11 @@ export async function runCli(argv: string[]): Promise<void> {
 		)
 		.option("--dry-run")
 		.option("--no-sync")
+		.option(
+			"--test-cmd <command>",
+			"verification command after each major update",
+		)
+		.option("--rollback", "restore the snapshot when verification fails")
 		.option("--no-cache", "ignore and refresh the discovery cache")
 		.option(
 			"--compatibility-policy <policy>",
@@ -343,6 +364,8 @@ export async function runCli(argv: string[]): Promise<void> {
 					ignore: string[];
 					dryRun?: boolean;
 					syncLockfile?: boolean;
+					testCmd?: string;
+					rollback?: boolean;
 					cache?: boolean;
 					compatibilityPolicy?: string;
 					migrationInfo?: string;
@@ -364,6 +387,8 @@ export async function runCli(argv: string[]): Promise<void> {
 					rules: options.rule.map(parseRule),
 					dryRun: Boolean(options.dryRun),
 					syncLockfile: options.syncLockfile,
+					testCommand: options.testCmd,
+					rollback: options.rollback,
 					noCache: options.cache === false,
 					compatibilityPolicy: parseCompatibilityPolicy(
 						options.compatibilityPolicy,
