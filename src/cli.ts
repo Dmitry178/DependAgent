@@ -42,6 +42,13 @@ function parseDepth(value: string | undefined): number | undefined {
 		throw new Error(`Invalid discovery depth: ${value}`);
 	return depth;
 }
+function parseCooldown(value: string | undefined): number | undefined {
+	if (value === undefined) return undefined;
+	const days = Number(value);
+	if (!Number.isInteger(days) || days < 0)
+		throw new Error(`Invalid cooldown days: ${value}`);
+	return days;
+}
 
 function parseMajorStrategy(
 	value: string | undefined,
@@ -199,6 +206,15 @@ function print(result: OperationResult, json: boolean): void {
 			console.log("  - no updates found");
 	}
 	for (const change of result.changes) console.log(`Changed: ${change}`);
+	if (result.cooldownExclusions?.length) {
+		console.log(
+			`\nCooldown excluded ${result.cooldownExclusions.length} recent release(s):`,
+		);
+		for (const item of result.cooldownExclusions)
+			console.log(
+				`- ${item.manifestPath}: ${item.packageName}@${item.version} (published ${item.publishedAt})`,
+			);
+	}
 	if (result.warnings.length) {
 		console.error(
 			`\nCompleted with ${result.warnings.length} warning(s) or error(s).`,
@@ -262,6 +278,10 @@ export async function runCli(argv: string[]): Promise<void> {
 		.option("--depth <number>", "maximum discovery depth")
 		.option("--no-cache", "ignore and refresh the discovery cache")
 		.option(
+			"--cooldown <days>",
+			"exclude releases published within this many days",
+		)
+		.option(
 			"--compatibility-policy <policy>",
 			"peer compatibility policy: warn or reject",
 		)
@@ -286,6 +306,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					cache?: boolean;
 					compatibilityPolicy?: string;
 					migrationInfo?: string;
+					cooldown?: string;
 				},
 			) => {
 				const resolvedProjectPath = projectPath ?? process.cwd();
@@ -300,6 +321,7 @@ export async function runCli(argv: string[]): Promise<void> {
 						options.compatibilityPolicy,
 					),
 					migrationInfo: parseMigrationInfo(options.migrationInfo),
+					cooldownDays: parseCooldown(options.cooldown),
 				});
 				print(result, Boolean(options.json));
 				process.exitCode = exitCodeForResult("check", result);
@@ -342,6 +364,10 @@ export async function runCli(argv: string[]): Promise<void> {
 		.option("--rollback", "restore the snapshot when verification fails")
 		.option("--no-cache", "ignore and refresh the discovery cache")
 		.option(
+			"--cooldown <days>",
+			"exclude releases published within this many days",
+		)
+		.option(
 			"--compatibility-policy <policy>",
 			"peer compatibility policy: warn or reject",
 		)
@@ -369,6 +395,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					cache?: boolean;
 					compatibilityPolicy?: string;
 					migrationInfo?: string;
+					cooldown?: string;
 				},
 			) => {
 				const manifestPaths = options.manifest ? [options.manifest] : undefined;
@@ -394,6 +421,7 @@ export async function runCli(argv: string[]): Promise<void> {
 						options.compatibilityPolicy,
 					),
 					migrationInfo: parseMigrationInfo(options.migrationInfo),
+					cooldownDays: parseCooldown(options.cooldown),
 				});
 				print(result, false);
 				process.exitCode = exitCodeForResult("update", result);
