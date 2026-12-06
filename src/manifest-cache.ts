@@ -47,6 +47,7 @@ interface RepositoryConfig {
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
 	migrationInfo?: MigrationInfoMode;
+	cooldownDays?: number;
 }
 
 export interface ManifestDiscoveryOptions {
@@ -186,6 +187,8 @@ async function readConfig(
 		"compatibilityPolicy",
 		"migration_info",
 		"migrationInfo",
+		"cooldown_days",
+		"cooldownDays",
 	]);
 	if (Object.keys(record).some((key) => !allowed.has(key))) {
 		throw new ManifestConfigurationError(
@@ -194,6 +197,19 @@ async function readConfig(
 		);
 	}
 	const config: RepositoryConfig = {};
+	const cooldownDays = record.cooldownDays ?? record.cooldown_days;
+	if (cooldownDays !== undefined) {
+		if (
+			typeof cooldownDays !== "number" ||
+			!Number.isInteger(cooldownDays) ||
+			cooldownDays < 0
+		)
+			throw new ManifestConfigurationError(
+				"CONFIG_INVALID",
+				"cooldown_days must be a non-negative integer",
+			);
+		config.cooldownDays = cooldownDays;
+	}
 	const manifests = record.manifests ?? record.manifest_paths;
 	if (manifests !== undefined) {
 		if (
@@ -351,6 +367,7 @@ export async function readRepositoryConfig(projectRoot: string): Promise<{
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
 	migrationInfo?: MigrationInfoMode;
+	cooldownDays?: number;
 }> {
 	return (
 		await readConfig(projectRoot, {
