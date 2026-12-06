@@ -173,3 +173,11 @@ All notable changes to DepAgent are documented in this file.
 - Added bounded release notes and changelog content retrieval.
 - Disabled external migration source lookup by default.
 - Added `migrationInfo` MCP and `--migration-info` CLI controls.
+
+## v0.2.6 Verify and rollback
+
+- Added sequential major updates with an opt-in verification command.
+- Added project-local snapshots under `.depagent/snapshots/<date-time>/`.
+- Added opt-in restoration of manifests and lockfiles after failed verification.
+- Added CLI and MCP verification and rollback parameters.
+- Added persistent operation diagnostics under `.depagent/logs/`.
