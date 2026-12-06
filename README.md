@@ -61,6 +61,27 @@ npx depagent update --strategy current-major typescript
 npx depagent update --major --strategy target-major --target-major 6 typescript
 ```
 
+### Verify major updates and rollback
+
+Major updates can be applied one at a time with an explicit verification
+command:
+
+```bash
+depagent update --major \
+  --major-strategy next \
+  --test-cmd "npm test" \
+  --rollback
+```
+
+After each individual major update, DepAgent runs the test command from the
+project root. The sequence stops at the first failed verification.
+
+`--test-cmd` explicitly opts in to running a local command. `--rollback`
+explicitly opts in to restoring files when verification fails. Snapshots are
+stored in `.depagent/snapshots/<date-time>/` and preserve manifest and
+lockfile paths, including same-named files in monorepositories. Failed
+snapshots are retained for diagnosis; successful snapshots are removed.
+
 ## CLI
 
 Running `depagent` without arguments shows the version and available
@@ -122,8 +143,8 @@ Dependency manifests:
 - tools/desktop/Cargo.toml
   - serde: 1.0.210 -> 1.0.215 [pinned - skipped]
 
-Warnings:
-- Could not check npm package "example-package": request timed out
+Completed with 1 warning(s) or error(s).
+Diagnostics were recorded. Details: .depagent/logs/2026-12-05T21-15-30Z-check.log
 ```
 
 The MCP tools return the same information as structured data. A response is
@@ -149,7 +170,8 @@ organized around the operation and its manifest-scoped reports:
 		}
 	],
 	"changes": [],
-	"warnings": []
+	"warnings": [],
+	"logPath": ".depagent/logs/2026-12-05T21-15-30Z-check.log"
 }
 ```
 
@@ -175,7 +197,13 @@ Useful options:
 --target-major <number>       Target major line
 --compatibility-policy <mode> warn or reject peer conflicts
 --migration-info <mode>       none, links, or content for major updates
+--test-cmd <command>          Run a verification command after each major update
+--rollback                    Restore the snapshot after failed verification
 ```
+
+Warnings and errors are written to
+`.depagent/logs/<date-time>-<command>.log`. The CLI keeps the normal output
+concise and prints the path to the detailed diagnostics.
 
 ## Discovery and configuration
 
@@ -220,6 +248,10 @@ removing dependency files. MCP also supports `refreshIndex: true`.
   `compatibility_policy = "reject"` to block conflicting mutations.
 - Migration source lookup is disabled by default. Use `migration_info = "links"`
   or `"content"` only when migration details are requested.
+- Verification commands are never run unless `--test-cmd` or MCP
+  `testCommand` is explicitly supplied.
+- Files are never restored after verification failure unless `--rollback` or
+  MCP `rollback: true` is explicitly supplied.
 
 For Go modules, different `0.x` minor lines are treated as major-risk
 updates:
@@ -248,6 +280,11 @@ The server exposes:
 All MCP tools accept `migrationInfo`: `none` (default), `links`, or `content`.
 Migration sources are not fetched unless this is explicitly enabled. Use
 `content` only when the user asks for breaking-change or migration details.
+
+The `update_major_dependencies` tool also accepts `testCommand` and
+`rollback`. `testCommand` runs after each major update; `rollback: true`
+restores the project-local snapshot if verification fails. Operation warnings
+and errors are available through the structured `logPath` result field.
 
 The simplest client configuration is:
 
