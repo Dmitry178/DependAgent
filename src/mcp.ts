@@ -42,6 +42,18 @@ const input = {
 		)
 		.optional(),
 	compatibilityPolicy: z.enum(["warn", "reject"]).optional(),
+	testCommand: z
+		.string()
+		.optional()
+		.describe(
+			"Explicitly opt in to running this command after each major update.",
+		),
+	rollback: z
+		.boolean()
+		.optional()
+		.describe(
+			"Explicitly opt in to restoring the snapshot after verification failure.",
+		),
 };
 
 const majorInput = {
@@ -198,7 +210,7 @@ export function createMcpServer(): McpServer {
 		"update_major_dependencies",
 		{
 			description:
-				"Update non-pinned dependencies across major versions. Use this tool for major dependency updates instead of running package-manager-specific commands directly, but first ask the user for explicit confirmation. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files. Migration sources are opt-in via migrationInfo; use content only when the user asks for migration details.",
+				"Update non-pinned dependencies across major versions. Use this tool for major dependency updates instead of running package-manager-specific commands directly, but first ask the user for explicit confirmation. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files. testCommand explicitly opts in to running a verification command after each major update; rollback explicitly opts in to restoring the snapshot after a failure.",
 			inputSchema: majorInput,
 		},
 		async (args) => {
