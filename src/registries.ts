@@ -14,6 +14,7 @@ export interface PackageMetadata {
 	peerDependencies: Record<string, string>;
 	optionalPeerDependencies?: string[];
 }
+export type PublicationDates = Record<string, string>;
 
 interface SourceMetadata {
 	repositoryUrl?: string;
@@ -68,6 +69,10 @@ function encodePackageName(ecosystem: Ecosystem, packageName: string): string {
 export class RegistryService {
 	private readonly cache = new Map<string, Promise<string>>();
 	private readonly versionsCache = new Map<string, Promise<string[]>>();
+	private readonly publicationCache = new Map<
+		string,
+		Promise<PublicationDates>
+	>();
 	private readonly metadataCache = new Map<string, Promise<PackageMetadata>>();
 	private readonly migrationCache = new Map<string, Promise<MigrationHints>>();
 	private activeRequests = 0;
@@ -119,6 +124,84 @@ export class RegistryService {
 		const request = this.fetchVersions(ecosystem, packageName);
 		this.versionsCache.set(key, request);
 		return request;
+	}
+
+	getPublicationDates(
+		ecosystem: Ecosystem,
+		packageName: string,
+	): Promise<PublicationDates> {
+		const key = `${ecosystem}:${normalizePackageName(ecosystem, packageName)}`;
+		const cached = this.publicationCache.get(key);
+		if (cached) return cached;
+		const request = this.fetchPublicationDates(ecosystem, packageName);
+		this.publicationCache.set(key, request);
+		return request;
+	}
+
+	private async fetchPublicationDates(
+		ecosystem: Ecosystem,
+		packageName: string,
+	): Promise<PublicationDates> {
+		if (ecosystem === "npm") {
+			const data = (await this.requestJson(
+				`https://registry.npmjs.org/${encodePackageName("npm", packageName)}`,
+			)) as { time?: Record<string, unknown> };
+			return Object.fromEntries(
+				Object.entries(data.time ?? {}).filter(
+					(entry): entry is [string, string] => typeof entry[1] === "string",
+				),
+			);
+		}
+		if (ecosystem === "pypi") {
+			const data = (await this.requestJson(
+				`https://pypi.org/pypi/${encodePackageName("pypi", packageName)}/json`,
+			)) as {
+				releases?: Record<
+					string,
+					Array<{ upload_time_iso_8601?: unknown; upload_time?: unknown }>
+				>;
+			};
+			return Object.fromEntries(
+				Object.entries(data.releases ?? {}).flatMap(([version, files]) => {
+					const value =
+						files.find((file) => typeof file.upload_time_iso_8601 === "string")
+							?.upload_time_iso_8601 ??
+						files.find((file) => typeof file.upload_time === "string")
+							?.upload_time;
+					return typeof value === "string" ? [[version, value]] : [];
+				}),
+			);
+		}
+		if (ecosystem === "crates") {
+			const data = (await this.requestJson(
+				`https://crates.io/api/v1/crates/${encodePackageName("crates", packageName)}`,
+			)) as { versions?: Array<{ num?: string; created_at?: string }> };
+			return Object.fromEntries(
+				(data.versions ?? []).flatMap((version) =>
+					version.num && version.created_at
+						? [[version.num, version.created_at]]
+						: [],
+				),
+			);
+		}
+		const versions = await this.fetchVersions(ecosystem, packageName);
+		const dates = await Promise.all(
+			versions.map(async (version) => {
+				try {
+					const data = (await this.requestJson(
+						`https://proxy.golang.org/${encodePackageName("go", packageName)}/@v/${encodeURIComponent(version)}.info`,
+					)) as { Time?: unknown };
+					return typeof data.Time === "string"
+						? ([version, data.Time] as const)
+						: null;
+				} catch {
+					return null;
+				}
+			}),
+		);
+		return Object.fromEntries(
+			dates.filter((item): item is readonly [string, string] => item !== null),
+		);
 	}
 
 	getMetadata(
