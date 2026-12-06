@@ -21,6 +21,12 @@ const input = {
 	refreshCache: z.boolean().optional(),
 	includeAll: z.boolean().optional(),
 	refreshIndex: z.boolean().optional(),
+	cooldownDays: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.describe("Exclude versions published within this many days."),
 	strategy: z
 		.enum(["current-major", "next", "latest", "target-major"])
 		.optional(),
@@ -168,6 +174,7 @@ export function createMcpServer(): McpServer {
 				strategy: input.strategy,
 				targetMajor: input.targetMajor,
 				rules: input.rules,
+				cooldownDays: input.cooldownDays,
 			},
 		},
 		async (args) =>
