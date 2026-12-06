@@ -172,7 +172,7 @@ Status: Completed
 
 ### Phase 2.6: Verify and rollback
 
-Status: Planned
+Status: Completed
 
 - Add the CLI option `--test-cmd <command>`.
 - Run major updates sequentially instead of applying all major updates at once.
@@ -183,66 +183,39 @@ Status: Planned
 - Add MCP parameters for verification command and rollback behavior.
 - Require explicit user opt in before running commands or restoring files.
 - Add integration tests for successful verification, failed verification, partial progress, and rollback.
+- Write operation warnings and errors to persistent `.depagent/logs/<date-time>-<command>.log` files and keep console output concise.
 
-## Phase 3: v0.3.x Containers and CI and CD
-
-Status: Planned
-
-### Phase 3.1: Docker manifests
-
-- Add a Dockerfile adapter for image references and tags.
-- Add a docker compose adapter for image references in services.
-- Preserve YAML formatting, comments, anchors, and unrelated service configuration.
-- Add Docker Hub and GHCR registry clients for image tag lookup.
-- Classify image tag updates according to the configured tag policy.
-- Add pinned image digest handling and never replace pinned digests automatically.
-- Add tests for Dockerfile and Docker Compose parsing and source-preserving updates.
-
-### Phase 3.2: GitHub Actions workflows
-
-- Discover `.github/workflows/*.yml` and `.github/workflows/*.yaml`.
-- Parse action references in the form `owner/repository@ref`.
-- Query GitHub tags and releases through the GitHub API.
-- Preserve workflow formatting and unrelated job configuration.
-- Support pinned commit references and report them as skipped by default.
-- Add GitHub API authentication, timeout, and rate limit handling.
-- Add tests for workflow discovery, action reference parsing, and update planning.
-
-### Phase 3.4: CI and CD integrations
-
-- Add configuration for GitHub, Docker Hub, and GHCR registry credentials without storing secrets in project files.
-- Add machine readable output suitable for CI jobs.
-- Document CI exit code behavior and warning handling.
-- Add a GitHub Actions workflow for DepAgent itself.
-- Add release packaging and publish verification for npm and container artifacts.
-
-## Phase 4: v0.4.x Future capabilities
-
-Status Planned
-
-### Phase 4.1: Supply chain cooldown
+### Phase 2.7: Supply-chain cooldown
 
 - Add the CLI option `--cooldown <days>`.
 - Add an equivalent MCP parameter.
 - Read publication timestamps from registry metadata.
 - Exclude versions published less than the configured number of days ago.
-- Explain cooldown exclusions in reports.
+- Explain cooldown exclusions in CLI and MCP reports.
 
-### Phase 4.2: Enterprise ecosystems
+### Phase 2.8: CI-friendly output
+
+- Provide stable machine-readable output for check and update operations.
+- Document CI exit codes and warning handling.
+- Include diagnostics, verification, compatibility, and rollback results.
+- Add CI integration tests.
+
+### Phase 2.9: Docker manifests
+
+- Add a Dockerfile adapter for image references and tags.
+- Add a Docker Compose adapter for image references in services.
+- Preserve YAML formatting, comments, anchors, and unrelated service configuration.
+- Add Docker Hub and GHCR registry clients for image tag lookup.
+- Add pinned image digest handling and never replace pinned digests automatically.
+- Add tests for Dockerfile and Docker Compose parsing and source-preserving updates.
+
+## Future: Enterprise ecosystems
 
 - Add Maven `pom.xml` support.
 - Add Gradle Kotlin DSL `build.gradle.kts` support.
 - Add .NET `*.csproj` support.
 - Add corresponding registry clients and lockfile strategies.
 - Preserve formatting and comments for each new manifest format.
-
-### Phase 4.3: Enterprise authentication and policies
-
-- Add configurable private registry endpoints.
-- Support environment based credentials and authentication tokens.
-- Add organization policies for allowed ecosystems, update classes, and registries.
-- Add configurable severity, pinned dependency, and compatibility policies.
-- Keep credentials out of cache files, reports, and repository configuration.
 
 ## Technical decisions
 
