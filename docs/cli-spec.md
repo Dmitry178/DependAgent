@@ -48,6 +48,8 @@ Options:
 - `--manifest <file>`: limit the operation to a manifest
 - `--dry-run`: show planned changes without writing
 - `--no-sync`: skip lockfile synchronization
+- `--test-cmd <command>`: explicitly run a verification command after each major update
+- `--rollback`: explicitly restore the pre-update snapshot when verification fails
 - `--depth <number>`: maximum discovery depth; default `5`
 - `--ignore <glob>`: add an ignored path pattern; repeatable
 - `--no-cache`: ignore the manifest discovery cache and refresh it
@@ -102,3 +104,8 @@ Lockfile failures do not change a successful update into an uncaught exception; 
 ## Safety
 
 Pinned requirements are skipped. `--major` is mandatory for major updates. `--dry-run` must not write manifests or lockfiles.
+With `--test-cmd`, major updates are applied one at a time. Snapshots are stored
+under `.depagent/snapshots/<date-time>/`; `--rollback` is required before files
+are restored after a failed verification. Successful snapshots are removed.
+Warnings and errors are written to `.depagent/logs/<date-time>-<command>.log`.
+The human-readable output shows only the count and path to the diagnostics log.
