@@ -69,9 +69,17 @@ export interface OperationResult {
 	manifests: ManifestReport[];
 	changes: string[];
 	warnings: string[];
+	cooldownExclusions?: CooldownExclusion[];
 	compatibility?: CompatibilityIssue[];
 	verification?: VerificationResult;
 	logPath?: string;
+}
+
+export interface CooldownExclusion {
+	manifestPath: string;
+	packageName: string;
+	version: string;
+	publishedAt: string;
 }
 
 export interface VerificationResult {
