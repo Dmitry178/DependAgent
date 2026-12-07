@@ -15,7 +15,7 @@ Supported manifests:
 
 ## Requirements
 
-- Node.js 22 or newer
+- Node.js 22.12.0 or newer
 - Network access to the relevant registry for checks and updates
 - The native package manager is optional for checks, but required when
   lockfile synchronization is enabled during an update
@@ -91,6 +91,14 @@ Initialize the project before using the CLI check/update workflow:
 
 ```bash
 depagent init
+```
+
+Use `--force` to repair an existing configuration without overwriting its
+values. It validates the TOML and appends the current commented examples only
+when they are missing:
+
+```bash
+depagent init --force
 ```
 
 Refresh the saved dependency manifest index after adding or removing project
@@ -217,23 +225,83 @@ Repository-specific settings are stored in `.depagent/config.toml` after
 running `depagent init`:
 
 ```toml
-max_depth = 5
-ignore_patterns = ["examples/**"]
-compatibility_policy = "warn"
-migration_info = "none"
+# Discovery depth; default: 5
+# max_depth = 5
+
+# Additional paths to ignore during discovery
+# ignore_patterns = ["examples/**", "vendor/**"]
+
+# Restrict discovery to selected manifests
+# manifests = ["apps/web/package.json", "services/api/pyproject.toml"]
+
+# Peer dependency conflicts: warn (default) or reject updates
+# compatibility_policy = "warn"
+
+# Migration links/content for major updates; default: none
+# migration_info = "none"
+
+# Exclude releases published within this many days
 # cooldown_days = 7
 
-[[rules]]
-manifest_path = "apps/web/package.json"
-packages = ["typescript"]
-strategy = "current-major"
+# Select update strategies for specific manifests or packages
+# [[rules]]
+# manifest_path = "apps/web/package.json"
+# packages = ["typescript", "react"]
+# strategy = "current-major"
+
+# [[rules]]
+# manifest_path = "package.json"
+# packages = ["typescript"]
+# strategy = "target-major"
+# target_major = 6
+
+# [[rules]]
+# manifest_path = "services/api/pyproject.toml"
+# strategy = "target-major"
+# target_major = 3
 ```
+
+For example, this rule keeps TypeScript on the 6.x major line in every
+`package.json`:
+
+```toml
+[[rules]]
+manifest_path = "**/package.json"
+packages = ["typescript"]
+strategy = "target-major"
+target_major = 6
+```
+
+When packages need different major lines, use separate rules. The `packages`
+array groups packages that share the same strategy and target:
+
+```toml
+[[rules]]
+manifest_path = "**/package.json"
+packages = ["typescript"]
+strategy = "target-major"
+target_major = 6
+
+[[rules]]
+manifest_path = "**/package.json"
+packages = ["eslint", "prettier"]
+strategy = "target-major"
+target_major = 8
+```
+
+If several packages share the same target major, they can be listed in one
+`packages` array instead of repeating the rule.
 
 Command and tool options take precedence over repository configuration.
 Cooldown applies to major, minor, and patch releases. Versions published
 within the configured number of days are excluded from selection and reported
 in the operation result.
 Manifest paths must be relative to the project and remain inside it.
+
+The configuration file contains only persistent project settings. One-off or
+safety-sensitive options such as `--major`, `--dry-run`, `--test-cmd`,
+`--rollback`, `--no-sync`, and `--no-cache` remain command-line or MCP
+parameters.
 
 The project manifest index is stored in `.depagent/index.json`. Run
 `depagent index` or use MCP's `index_dependencies` tool after adding or
