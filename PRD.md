@@ -123,7 +123,7 @@ Project-local state is stored in `.depagent/`:
 
 ## 7. Non-functional requirements
 
-- Node.js 22 or newer.
+- Node.js 22.12.0 or newer.
 - TypeScript strict mode.
 - No `any`.
 - English-only source code, comments, CLI output, and project documentation.
