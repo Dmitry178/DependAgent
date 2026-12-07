@@ -187,3 +187,9 @@ All notable changes to DepAgent are documented in this file.
 - Added cooldown filtering for recently published versions across all update types.
 - Added CLI, MCP, and TOML configuration support.
 - Added publication-date reporting for excluded versions.
+
+## v0.2.8 Project configuration examples
+
+- Added commented TOML examples for all persistent project settings.
+- Documented manifest selection, discovery filters, update rules, compatibility,
+  migration, and cooldown configuration.
