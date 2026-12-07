@@ -1,6 +1,6 @@
 {
 	"name": "depagent",
- 	"version": "0.2.7",
+	"version": "0.2.8",
 	"description": "A local dependency update CLI and MCP server for polyglot repositories.",
 	"type": "module",
 	"bin": {
@@ -10,7 +10,7 @@
 		"dist"
 	],
 	"engines": {
-		"node": ">=22"
+ 		"node": ">=22.12.0"
 	},
 	"scripts": {
 		"build": "npm run clean && tsc && node -e \"require('node:fs').chmodSync('dist/index.js', 0o755)\"",
@@ -32,6 +32,7 @@
 		"@types/node": "^26.6.11",
 		"@types/semver": "^7.8.0",
 		"typescript": "^7.0.2",
+		"vite": "^8.4.1",
 		"vitest": "^5.1.2"
 	}
 }
