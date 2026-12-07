@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { parse as parseToml } from "smol-toml";
 import {
 	type CachedManifestInfo,
 	discoverCachedManifests,
@@ -7,6 +8,47 @@ import {
 } from "./manifest-cache.js";
 
 const INDEX_SCHEMA_VERSION = 1 as const;
+const CONFIG_EXAMPLES_MARKER = "# DepAgent configuration examples v1";
+
+const CONFIG_TEMPLATE = [
+	"# DepAgent project settings",
+	CONFIG_EXAMPLES_MARKER,
+	"# Discovery depth; default: 5",
+	"# max_depth = 5",
+	"",
+	"# Additional paths to ignore during discovery",
+	'# ignore_patterns = ["examples/**", "vendor/**"]',
+	"",
+	"# Restrict discovery to selected manifests",
+	'# manifests = ["apps/web/package.json", "services/api/pyproject.toml"]',
+	"",
+	"# Peer dependency conflicts: warn (default) or reject updates",
+	'# compatibility_policy = "warn"',
+	"",
+	"# Migration links/content for major updates; default: none",
+	'# migration_info = "none"',
+	"",
+	"# Exclude releases published within this many days",
+	"# cooldown_days = 7",
+	"",
+	"# Select update strategies for specific manifests or packages",
+	"# [[rules]]",
+	'# manifest_path = "apps/web/package.json"',
+	'# packages = ["typescript", "react"]',
+	'# strategy = "current-major"',
+	"",
+	"# [[rules]]",
+	'# manifest_path = "**/package.json"',
+	'# packages = ["typescript"]',
+	'# strategy = "target-major"',
+	"# target_major = 6",
+	"",
+	"# [[rules]]",
+	'# manifest_path = "services/api/pyproject.toml"',
+	'# strategy = "target-major"',
+	"# target_major = 3",
+	"",
+].join("\n");
 
 export interface ProjectIndex {
 	schemaVersion: typeof INDEX_SCHEMA_VERSION;
@@ -108,55 +150,50 @@ export function projectIndexPath(): string {
 
 export async function initializeProject(
 	projectPath: string,
-): Promise<{ created: boolean; index: IndexOperationResult }> {
+	options: { force?: boolean } = {},
+): Promise<{
+	created: boolean;
+	repaired: boolean;
+	index: IndexOperationResult;
+}> {
 	const root = path.resolve(projectPath);
 	const directory = path.join(root, ".depagent");
 	const configPath = path.join(directory, "config.toml");
 	const gitignorePath = path.join(directory, ".gitignore");
 	const existed = await readProjectIndex(root);
+	let repaired = false;
 	await fs.mkdir(directory, { recursive: true });
 	try {
 		await fs.access(gitignorePath);
 	} catch {
 		await fs.writeFile(gitignorePath, "*\n", "utf8");
 	}
+	let configExists = true;
 	try {
 		await fs.access(configPath);
 	} catch {
-		await fs.writeFile(
-			configPath,
-			[
-				"# DepAgent project settings",
-				"max_depth = 5",
-				"ignore_patterns = []",
-				'compatibility_policy = "warn"',
-				'migration_info = "none"',
-				"# cooldown_days = 7",
-				"",
-				"# Optional: restrict discovery to selected manifests",
-				'# manifests = ["apps/web/package.json", "services/api/pyproject.toml"]',
-				"",
-				"# Optional: ignore additional paths during discovery",
-				'# ignore_patterns = ["examples/**", "vendor/**"]',
-				"",
-				"# Optional: use a different discovery depth",
-				"# max_depth = 8",
-				"",
-				"# Optional: select update strategies for specific manifests or packages",
-				"# [[rules]]",
-				'# manifest_path = "apps/web/package.json"',
-				'# packages = ["typescript", "react"]',
-				'# strategy = "current-major"',
-				"",
-				"# [[rules]]",
-				'# manifest_path = "services/api/pyproject.toml"',
-				'# strategy = "target-major"',
-				"# target_major = 3",
-				"",
-			].join("\n"),
-			"utf8",
-		);
+		configExists = false;
+	}
+	if (!configExists) {
+		await fs.writeFile(configPath, CONFIG_TEMPLATE, "utf8");
+	} else if (options.force) {
+		const content = await fs.readFile(configPath, "utf8");
+		try {
+			parseToml(content);
+		} catch (parseError) {
+			throw new Error(
+				`Cannot repair invalid .depagent/config.toml: ${String(parseError)}`,
+			);
+		}
+		if (!content.includes(CONFIG_EXAMPLES_MARKER)) {
+			await fs.appendFile(
+				configPath,
+				`${content.endsWith("\n") ? "" : "\n"}\n${CONFIG_TEMPLATE}`,
+				"utf8",
+			);
+			repaired = true;
+		}
 	}
 	const index = await indexProject(root);
-	return { created: existed === null, index };
+	return { created: existed === null, repaired, index };
 }
