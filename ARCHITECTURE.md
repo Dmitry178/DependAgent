@@ -246,7 +246,7 @@ the operating system.
 
 ## Build, test, and distribution
 
-The project is a strict TypeScript ESM package targeting Node.js 22 or newer.
+The project is a strict TypeScript ESM package targeting Node.js 22.12.0 or newer.
 The package exposes `dist/index.js` as the `depagent` executable. It can be
 run from a checkout, installed with npm, or invoked with `npx depagent`.
 
