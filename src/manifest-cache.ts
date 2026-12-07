@@ -105,6 +105,10 @@ function normalizeRelative(value: string): string {
 	return value.split(path.sep).join("/");
 }
 
+function hasGlob(value: string): boolean {
+	return /[*?[{]/.test(value);
+}
+
 function ecosystemForManifest(filePath: string): Ecosystem | null {
 	const adapter = adapters.find((item) => item.canHandle(filePath));
 	return adapter?.ecosystem ?? null;
@@ -330,7 +334,7 @@ async function readConfig(
 					`unsupported manifest name: ${relativePath}`,
 				);
 			}
-			if (!(await exists(resolved))) {
+			if (!hasGlob(relativePath) && !(await exists(resolved))) {
 				warnings.push(
 					`Warning: CONFIG_MANIFEST_NOT_FOUND: ${normalizeRelative(relative)}`,
 				);
