@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { adapters } from "./adapters.js";
+import { matchesIgnorePattern } from "./discovery.js";
 import {
 	type LockfileScope,
 	resolveLockfileScope,
@@ -17,6 +18,7 @@ import { planManifestUpdates } from "./planning.js";
 import { RegistryService } from "./registries.js";
 import {
 	classifyUpdate,
+	extractVersion,
 	majorVersionGap,
 	selectVersionForStrategy,
 	semverSatisfies,
@@ -126,6 +128,12 @@ function ruleFor(
 ): UpdateRule | undefined {
 	if (!rules?.length) return undefined;
 	const relative = path.relative(root, filePath).split(path.sep).join("/");
+	const matchesManifest = (pattern: string): boolean =>
+		pattern === relative ||
+		path.resolve(root, pattern) === filePath ||
+		matchesIgnorePattern(relative, pattern) ||
+		(pattern.startsWith("**/") &&
+			matchesIgnorePattern(relative, pattern.slice(3)));
 	return [...rules]
 		.sort(
 			(left, right) =>
@@ -134,10 +142,22 @@ function ruleFor(
 		)
 		.find(
 			(rule) =>
-				(rule.manifestPath === relative ||
-					path.resolve(root, rule.manifestPath) === filePath) &&
+				matchesManifest(rule.manifestPath) &&
 				(!rule.packages?.length || rule.packages.includes(packageName)),
 		);
+}
+
+function versionLine(
+	version: string,
+	ecosystem: DependencyRecord["ecosystem"],
+): number | null {
+	const parsed = extractVersion(version);
+	if (!parsed) return null;
+	const parts = parsed.split(".").map(Number);
+	const major = parts[0];
+	const minor = parts[1];
+	if (major === undefined || minor === undefined) return null;
+	return ecosystem === "go" && major === 0 ? minor : major;
 }
 
 export class DepAgent {
@@ -414,10 +434,24 @@ export class DepAgent {
 								targetMajor,
 								dependency.ecosystem,
 							);
-							if (!selection)
+							if (!selection) {
+								const currentLine = versionLine(
+									dependency.currentVersion,
+									dependency.ecosystem,
+								);
+								if (
+									strategy === "target-major" &&
+									targetMajor !== undefined &&
+									currentLine !== null &&
+									currentLine > targetMajor
+								)
+									throw new Error(
+										`Target major ${targetMajor} is below the current ${dependency.ecosystem} version line ${currentLine} for ${dependency.packageName}; target-major does not perform downgrades.`,
+									);
 								throw new Error(
 									`No available version found for ${dependency.packageName} using strategy ${strategy}.`,
 								);
+							}
 							selectedVersion = selection.version;
 							majorPath = selection.path;
 						}
