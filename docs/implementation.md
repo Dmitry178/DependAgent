@@ -8,7 +8,7 @@ Status: In progress
 
 Status: Completed
 
-- Initialize a Node.js 22 TypeScript package.
+- Initialize a Node.js 22.12.0 TypeScript package.
 - Enable strict type checking and Vitest.
 - Define domain types, application service interfaces, and deterministic result models.
 
@@ -187,6 +187,8 @@ Status: Completed
 
 ### Phase 2.7: Supply-chain cooldown
 
+Status: Completed
+
 - Add the CLI option `--cooldown <days>`.
 - Add an equivalent MCP parameter.
 - Add the `cooldown_days` project setting in `.depagent/config.toml`; CLI and MCP values override it.
@@ -195,14 +197,28 @@ Status: Completed
 - Exclude versions published less than the configured number of days ago for major, minor, and patch releases.
 - Explain cooldown exclusions in CLI and MCP reports.
 
-### Phase 2.8: CI-friendly output
+### Phase 2.8: Project configuration examples
+
+Status: Completed
+
+- Document all persistent discovery, compatibility, migration, cooldown, and
+  strategy settings in the generated TOML configuration.
+- Add commented configuration examples with short descriptions to
+  `depagent init`.
+- Add `depagent init --force` to validate and repair an existing configuration
+  without overwriting user settings.
+- Document configuration settings and their precedence in the README.
+- Keep one-off and safety-sensitive operation flags out of persistent project
+  configuration.
+
+### Phase 2.9: CI-friendly output
 
 - Provide stable machine-readable output for check and update operations.
 - Document CI exit codes and warning handling.
 - Include diagnostics, verification, compatibility, and rollback results.
 - Add CI integration tests.
 
-### Phase 2.9: Docker manifests
+### Phase 2.10: Docker manifests
 
 - Add a Dockerfile adapter for image references and tags.
 - Add a Docker Compose adapter for image references in services.
@@ -210,14 +226,6 @@ Status: Completed
 - Add Docker Hub and GHCR registry clients for image tag lookup.
 - Add pinned image digest handling and never replace pinned digests automatically.
 - Add tests for Dockerfile and Docker Compose parsing and source-preserving updates.
-
-## Future: Enterprise ecosystems
-
-- Add Maven `pom.xml` support.
-- Add Gradle Kotlin DSL `build.gradle.kts` support.
-- Add .NET `*.csproj` support.
-- Add corresponding registry clients and lockfile strategies.
-- Preserve formatting and comments for each new manifest format.
 
 ## Technical decisions
 
