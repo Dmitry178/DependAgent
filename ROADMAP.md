@@ -169,14 +169,26 @@ Status: Completed
 - [x] Exclude versions published less than the configured number of days ago
 - [x] Explain cooldown exclusions in CLI and MCP reports
 
-## v0.2.8: CI-friendly output
+## v0.2.8: Project configuration examples
+
+- [x] Document all persistent discovery, compatibility, migration, cooldown,
+  and strategy settings in the generated TOML configuration
+- [x] Add commented configuration examples with short descriptions to
+  `depagent init`
+- [x] Add `depagent init --force` to repair existing configuration files
+  without overwriting user settings
+- [x] Document configuration settings and their precedence in the README
+- [x] Keep one-off and safety-sensitive operation flags out of persistent
+  project configuration
+
+## v0.2.9: CI-friendly output
 
 - [ ] Provide stable machine-readable output for check and update operations
 - [ ] Document CI exit codes and warning handling
 - [ ] Include diagnostics, verification, compatibility, and rollback results
 - [ ] Add CI integration tests
 
-## v0.2.9: Docker manifests
+## v0.2.10: Docker manifests
 
 - [ ] Add Dockerfile support for image references and tags
 - [ ] Add Docker Compose support for image references in services
@@ -184,8 +196,3 @@ Status: Completed
 - [ ] Add Docker Hub and GHCR registry clients for image tag lookup
 - [ ] Add pinned image digest handling
 - [ ] Add source-preserving Dockerfile and Compose update tests
-
-## Future: Enterprise ecosystems
-
-- [ ] Maven, Gradle Kotlin DSL, and .NET project support
-- [ ] Additional enterprise ecosystems and registry integrations
