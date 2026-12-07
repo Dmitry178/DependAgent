@@ -247,12 +247,20 @@ export async function runCli(argv: string[]): Promise<void> {
 	program
 		.command("init")
 		.option("--path <dir>", "project directory")
-		.action(async (options: { path?: string }) => {
-			const result = await initializeProject(options.path ?? process.cwd());
+		.option(
+			"--force",
+			"repair the existing configuration without overwriting user settings",
+		)
+		.action(async (options: { path?: string; force?: boolean }) => {
+			const result = await initializeProject(options.path ?? process.cwd(), {
+				force: options.force,
+			});
 			console.log(
 				result.created
 					? "Initialized DepAgent project."
-					: "DepAgent project is already initialized.",
+					: result.repaired
+						? "Repaired DepAgent project configuration."
+						: "DepAgent project is already initialized.",
 			);
 			console.log(
 				`Indexed ${result.index.index.manifests.length} dependency manifests.`,
