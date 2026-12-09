@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import { DepAgent } from "./engine.js";
+import { exitCodeForResult, machineReadableResult } from "./output.js";
 import {
 	indexManifestPaths,
 	indexProject,
@@ -17,23 +18,7 @@ import type {
 } from "./types.js";
 import { PACKAGE_VERSION } from "./version.js";
 
-export function exitCodeForResult(
-	command: "check" | "update",
-	result: OperationResult,
-): number {
-	if (result.discoveredManifests === 0) return 2;
-	if (
-		command === "check" &&
-		result.manifests.some(
-			(manifest) =>
-				manifest.minor.length > 0 ||
-				manifest.major.length > 0 ||
-				manifest.pinned.length > 0,
-		)
-	)
-		return 3;
-	return 0;
-}
+export { exitCodeForResult };
 
 function parseDepth(value: string | undefined): number | undefined {
 	if (value === undefined) return undefined;
@@ -101,6 +86,12 @@ function parseMigrationInfo(
 	throw new Error(
 		`Invalid migration info mode: ${value}. Use 'none', 'links', or 'content'.`,
 	);
+}
+
+function isJsonFormat(format: string | undefined): boolean {
+	if (format === undefined || format === "text") return false;
+	if (format === "json") return true;
+	throw new Error(`Invalid output format: ${format}. Use 'text' or 'json'.`);
 }
 
 function parseRule(value: string): UpdateRule {
@@ -171,9 +162,16 @@ async function requireProjectIndex(projectPath: string): Promise<string[]> {
 	return indexManifestPaths(index);
 }
 
-function print(result: OperationResult, json: boolean): void {
+function print(
+	command: "check" | "update",
+	result: OperationResult,
+	json: boolean,
+	exitCode: number,
+): void {
 	if (json) {
-		console.log(JSON.stringify(result, null, 2));
+		console.log(
+			JSON.stringify(machineReadableResult(command, result, exitCode), null, 2),
+		);
 		return;
 	}
 	if (!result.manifests.length) {
@@ -281,7 +279,8 @@ export async function runCli(argv: string[]): Promise<void> {
 	program
 		.command("check")
 		.argument("[path]")
-		.option("--json")
+		.option("--json", "output stable machine-readable JSON")
+		.option("--format <format>", "output format: text or json", "text")
 		.option("--all", "include manifests without available updates")
 		.option("--depth <number>", "maximum discovery depth")
 		.option("--no-cache", "ignore and refresh the discovery cache")
@@ -308,6 +307,7 @@ export async function runCli(argv: string[]): Promise<void> {
 				projectPath: string | undefined,
 				options: {
 					json?: boolean;
+					format: string;
 					all?: boolean;
 					depth: string;
 					ignore: string[];
@@ -331,13 +331,21 @@ export async function runCli(argv: string[]): Promise<void> {
 					migrationInfo: parseMigrationInfo(options.migrationInfo),
 					cooldownDays: parseCooldown(options.cooldown),
 				});
-				print(result, Boolean(options.json));
-				process.exitCode = exitCodeForResult("check", result);
+				const exitCode = exitCodeForResult("check", result);
+				print(
+					"check",
+					result,
+					Boolean(options.json) || isJsonFormat(options.format),
+					exitCode,
+				);
+				process.exitCode = exitCode;
 			},
 		);
 	program
 		.command("update")
 		.argument("[packages...]")
+		.option("--json", "output stable machine-readable JSON")
+		.option("--format <format>", "output format: text or json", "text")
 		.option("--major")
 		.option(
 			"--major-strategy <strategy>",
@@ -388,6 +396,8 @@ export async function runCli(argv: string[]): Promise<void> {
 				packages: string[],
 				options: {
 					major?: boolean;
+					json?: boolean;
+					format: string;
 					majorStrategy?: string;
 					strategy?: string;
 					targetMajor?: string;
@@ -431,8 +441,14 @@ export async function runCli(argv: string[]): Promise<void> {
 					migrationInfo: parseMigrationInfo(options.migrationInfo),
 					cooldownDays: parseCooldown(options.cooldown),
 				});
-				print(result, false);
-				process.exitCode = exitCodeForResult("update", result);
+				const exitCode = exitCodeForResult("update", result);
+				print(
+					"update",
+					result,
+					Boolean(options.json) || isJsonFormat(options.format),
+					exitCode,
+				);
+				process.exitCode = exitCode;
 			},
 		);
 	program.command("mcp").action(async () => {
