@@ -227,10 +227,17 @@ Status: Completed
 - Use the same structured operation result model for CLI and MCP responses.
 - Add deterministic output tests for summaries, diagnostics, verification, and
   exit code reporting.
+
+### Phase 2.10: Discovery exclusions and cached update plans
+
+- Persist check plans in `.depagent/check.json` for ten minutes and reuse them
+  for compatible updates after validating manifest contents.
+- Run a fresh check automatically for missing, expired, or invalid check plans
+  and report that decision in the operation result.
 - Include a commented `excluded_directories` example for skipping directories
   during discovery and indexing.
 
-### Phase 2.10: Docker manifests
+### Phase 2.11: Docker manifests
 
 - Add a Dockerfile adapter for image references and tags.
 - Add a Docker Compose adapter for image references in services.
