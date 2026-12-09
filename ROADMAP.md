@@ -172,14 +172,13 @@ Status: Completed
 ## v0.2.8: Project configuration examples
 
 - [x] Document all persistent discovery, compatibility, migration, cooldown,
-  and strategy settings in the generated TOML configuration
-- [x] Add commented configuration examples with short descriptions to
-  `depagent init`
+      and strategy settings in the generated TOML configuration
+- [x] Add commented configuration examples with short descriptions to `depagent init`
 - [x] Add `depagent init --force` to repair existing configuration files
-  without overwriting user settings
+      without overwriting user settings
 - [x] Document configuration settings and their precedence in the README
 - [x] Keep one-off and safety-sensitive operation flags out of persistent
-  project configuration
+      project configuration
 
 ## v0.2.9: CI-friendly output
 
@@ -187,10 +186,15 @@ Status: Completed
 - [x] Document and preserve CI exit codes and warning handling
 - [x] Include diagnostics, verification, compatibility, and rollback results
 - [x] Add deterministic output tests for CI result structures
-- [x] Support `excluded_directories` for pruning directories during discovery
-  and indexing
 
-## v0.2.10: Docker manifests
+## v0.2.10: Discovery exclusions and cached update plans
+
+- [x] Persist fresh check plans and reuse them safely during `update`
+- [x] Refresh stale or incompatible check plans automatically
+- [x] Support `excluded_directories` for pruning directories during discovery and indexing
+- [x] Add commented `excluded_directories` examples to generated configuration
+
+## v0.2.11: Docker manifests
 
 - [ ] Add Dockerfile support for image references and tags
 - [ ] Add Docker Compose support for image references in services
