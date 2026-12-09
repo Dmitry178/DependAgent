@@ -9,6 +9,11 @@ import {
 
 const INDEX_SCHEMA_VERSION = 1 as const;
 const CONFIG_EXAMPLES_MARKER = "# DepAgent configuration examples v1";
+const EXCLUDED_DIRECTORIES_EXAMPLE = [
+	"# Directories to skip entirely during discovery and indexing",
+	'# excluded_directories = ["examples", "generated/**"]',
+	"",
+].join("\n");
 
 const CONFIG_TEMPLATE = [
 	"# DepAgent project settings",
@@ -18,6 +23,8 @@ const CONFIG_TEMPLATE = [
 	"",
 	"# Additional paths to ignore during discovery",
 	'# ignore_patterns = ["examples/**", "vendor/**"]',
+	"",
+	EXCLUDED_DIRECTORIES_EXAMPLE.trimEnd(),
 	"",
 	"# Restrict discovery to selected manifests",
 	'# manifests = ["apps/web/package.json", "services/api/pyproject.toml"]',
@@ -189,6 +196,13 @@ export async function initializeProject(
 			await fs.appendFile(
 				configPath,
 				`${content.endsWith("\n") ? "" : "\n"}\n${CONFIG_TEMPLATE}`,
+				"utf8",
+			);
+			repaired = true;
+		} else if (!content.includes("# excluded_directories =")) {
+			await fs.appendFile(
+				configPath,
+				`${content.endsWith("\n") ? "" : "\n"}\n${EXCLUDED_DIRECTORIES_EXAMPLE}`,
 				"utf8",
 			);
 			repaired = true;
