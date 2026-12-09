@@ -193,3 +193,16 @@ All notable changes to DepAgent are documented in this file.
 - Added commented TOML examples for all persistent project settings.
 - Documented manifest selection, discovery filters, update rules, compatibility,
   migration, and cooldown configuration.
+
+## v0.2.9 CI-friendly output
+
+- Added stable machine-readable JSON output for `check` and `update`.
+- Added `--format json` and kept `--json` as a compatibility alias.
+- Added schema versioning, operation status, summaries, update records,
+  diagnostics, compatibility issues, cooldown exclusions, verification, and
+  rollback details to machine-readable results.
+- Made CLI and MCP operation results use the same structured output model.
+- Documented stable CI exit codes and included the selected exit code in JSON
+  results.
+- Added tests for deterministic output, diagnostics, verification results, and
+  exit code reporting.
