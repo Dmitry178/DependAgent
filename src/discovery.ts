@@ -52,6 +52,16 @@ function globToRegExp(pattern: string): RegExp {
 	return new RegExp(`^${expression}$`);
 }
 
+function matchesExcludedDirectory(
+	relativePath: string,
+	pattern: string,
+): boolean {
+	return (
+		matchesIgnorePattern(relativePath, pattern) ||
+		matchesIgnorePattern(relativePath, pattern.replace(/\/\*\*$/, ""))
+	);
+}
+
 export function matchesIgnorePattern(
 	relativePath: string,
 	pattern: string,
@@ -112,6 +122,7 @@ export async function discoverManifests(
 		negated: pattern.startsWith("!"),
 	}));
 	const rules = [...gitignore, ...custom];
+	const excludedDirectories = options.excludedDirectories ?? [];
 	const result: string[] = [];
 	const supported = new Set([
 		"package.json",
@@ -124,6 +135,13 @@ export async function discoverManifests(
 		if (depth > options.maxDepth) return;
 		const relative = path.relative(root, directory).split(path.sep).join("/");
 		if (relative && isIgnored(relative, rules)) return;
+		if (
+			relative &&
+			excludedDirectories.some((pattern) =>
+				matchesExcludedDirectory(relative, pattern),
+			)
+		)
+			return;
 		let entries: import("node:fs").Dirent[];
 		try {
 			entries = await fs.readdir(directory, { withFileTypes: true });
@@ -138,7 +156,12 @@ export async function discoverManifests(
 				.join("/");
 			if (isIgnored(relativeEntry, rules)) continue;
 			if (entry.isDirectory()) {
-				if (!ignoredDirectories.has(entry.name))
+				if (
+					!ignoredDirectories.has(entry.name) &&
+					!excludedDirectories.some((pattern) =>
+						matchesExcludedDirectory(relativeEntry, pattern),
+					)
+				)
 					await visit(entryPath, depth + 1);
 			} else if (supported.has(entry.name)) {
 				result.push(entryPath);
