@@ -73,6 +73,8 @@ Status: Completed
 - Derive cache file names from the normalized project root using a truncated SHA 256 hash.
 - Add atomic cache writes and silent fallback when cache storage is unavailable or invalid.
 - Add project configuration loading from `.depagent/config.toml`.
+- Support configured `excluded_directories` globs that prune directories from
+  manifest discovery and indexing.
 - Validate configuration fields, relative manifest paths, and path traversal.
 - Apply configuration precedence from CLI or MCP parameters, then repository configuration, then defaults.
 - Add configuration errors for invalid TOML and unsafe manifest paths.
@@ -213,10 +215,20 @@ Status: Completed
 
 ### Phase 2.9: CI-friendly output
 
-- Provide stable machine-readable output for check and update operations.
-- Document CI exit codes and warning handling.
-- Include diagnostics, verification, compatibility, and rollback results.
-- Add CI integration tests.
+Status: Completed
+
+- Provide stable machine-readable JSON output for check and update operations
+  with a versioned result schema.
+- Support `--format json` and retain `--json` as a compatibility alias.
+- Document and preserve stable CLI exit codes, including the selected exit code
+  in machine-readable results.
+- Include operation summaries, diagnostics, warnings, compatibility issues,
+  cooldown exclusions, verification, and rollback results.
+- Use the same structured operation result model for CLI and MCP responses.
+- Add deterministic output tests for summaries, diagnostics, verification, and
+  exit code reporting.
+- Include a commented `excluded_directories` example for skipping directories
+  during discovery and indexing.
 
 ### Phase 2.10: Docker manifests
 
