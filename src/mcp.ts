@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { DepAgent } from "./engine.js";
+import { exitCodeForResult, machineReadableResult } from "./output.js";
 import {
 	indexManifestPaths,
 	indexProject,
@@ -125,6 +126,33 @@ async function toolResponse(
 	}
 }
 
+async function operationToolResponse(
+	command: "check" | "update",
+	action: () => Promise<OperationResult>,
+): Promise<CallToolResult> {
+	try {
+		const result = await action();
+		return {
+			content: [
+				{
+					type: "text",
+					text: JSON.stringify(
+						machineReadableResult(
+							command,
+							result,
+							exitCodeForResult(command, result),
+						),
+						null,
+						2,
+					),
+				},
+			],
+		};
+	} catch (error) {
+		return errorResponse(error);
+	}
+}
+
 export function createMcpServer(): McpServer {
 	const server = new McpServer({
 		name: "depagent",
@@ -178,7 +206,7 @@ export function createMcpServer(): McpServer {
 			},
 		},
 		async (args) =>
-			toolResponse(async () => {
+			operationToolResponse("check", async () => {
 				const index = await ensureProjectIndex(
 					args.projectPath,
 					args.refreshIndex,
@@ -199,7 +227,7 @@ export function createMcpServer(): McpServer {
 			inputSchema: input,
 		},
 		async (args) =>
-			toolResponse(async () => {
+			operationToolResponse("update", async () => {
 				const index = await ensureProjectIndex(
 					args.projectPath,
 					args.refreshIndex,
@@ -286,7 +314,7 @@ export function createMcpServer(): McpServer {
 					return errorResponse(error);
 				}
 			}
-			return toolResponse(async () => {
+			return operationToolResponse("update", async () => {
 				const index = await ensureProjectIndex(
 					args.projectPath,
 					args.refreshIndex,
