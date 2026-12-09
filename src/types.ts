@@ -106,6 +106,7 @@ export interface CompatibilityIssue {
 export interface DiscoveryOptions {
 	maxDepth: number;
 	ignorePatterns: string[];
+	excludedDirectories?: string[];
 }
 
 export interface Adapter {
