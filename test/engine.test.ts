@@ -46,6 +46,36 @@ describe("dependagent engine", () => {
 		expect(result.changes).toHaveLength(1);
 	});
 
+	it("reuses a fresh check plan during update", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-check-cache-"),
+		);
+		const manifest = path.join(root, "package.json");
+		await fs.writeFile(manifest, '{"dependencies":{"alpha":"^1.0.0"}}\n');
+		let lookups = 0;
+		const registry = {
+			getLatest: async () => {
+				lookups += 1;
+				return "1.1.0";
+			},
+		};
+		const agent = new DepAgent(registry);
+		await agent.check({ projectPath: root });
+		const result = await agent.update({
+			projectPath: root,
+			syncLockfile: false,
+		});
+
+		expect(lookups).toBe(1);
+		expect(result.changes).toHaveLength(1);
+		expect(await fs.readFile(manifest, "utf8")).toContain('"alpha":"^1.1.0"');
+		expect(
+			await fs
+				.readFile(path.join(root, ".depagent", "check.json"), "utf8")
+				.then(() => true),
+		).toBe(true);
+	});
+
 	it("reports peer compatibility conflicts without blocking by default", async () => {
 		const root = await fs.mkdtemp(
 			path.join(os.tmpdir(), "dependagent-peer-warning-"),
