@@ -33,7 +33,7 @@ The commands use the current directory by default. A path can be supplied:
 
 ```bash
 depagent check ./my-project
-depagent check ./my-project --json
+depagent check ./my-project --format json
 depagent update --path services/api
 ```
 
@@ -120,7 +120,8 @@ depagent check [path]
 Useful options:
 
 ```text
---json                 Print structured JSON
+--format <text|json>   Select human-readable or machine-readable output
+--json                 Compatibility alias for --format json
 --all                  Include manifests without available updates
 --depth <number>       Maximum discovery depth (default: 5)
 --ignore <glob>        Ignore a path; can be repeated
@@ -132,6 +133,41 @@ Useful options:
 include indexed manifests without available updates.
 The exit code is `3` when updates are available, `2` when no supported
 manifests are found, and `0` when the check completes without updates.
+
+### CI-friendly output
+
+Use JSON output when DepAgent is called from a CI job or another script:
+
+```bash
+depagent check --format json > depagent-result.json
+depagent update --format json
+```
+
+The `--json` option is retained as an alias. The JSON result has a stable
+`schemaVersion` and includes:
+
+- `status`, `command`, `projectPath`, and the selected `exitCode`;
+- a summary of manifests, dependencies, updates, major updates, warnings, and
+  errors;
+- updates with their manifest, ecosystem, current and target versions,
+  category, strategy, and migration hints;
+- diagnostics and compatibility issues;
+- cooldown exclusions;
+- verification and rollback details;
+- the diagnostics `logPath`, when one was written.
+
+Warnings use stable diagnostic codes and do not require parsing human-readable
+messages. The current exit codes are:
+
+| Code | Meaning |
+| ---: | --- |
+| `0` | Operation completed successfully; update warnings do not change this code |
+| `2` | No supported manifests were found |
+| `3` | `check` found available updates |
+| `4` | Update verification failed |
+| `1` | Invalid arguments, configuration failure, or an uncaught operation error |
+
+MCP check and update tools return the same versioned structured result model.
 
 ### Example result
 
@@ -157,30 +193,28 @@ Diagnostics were recorded. Details: .depagent/logs/2026-12-05T21-15-30Z-check.lo
 ```
 
 The MCP tools return the same information as structured data. A response is
-organized around the operation and its manifest-scoped reports:
+organized around the operation, summary, diagnostics, and manifest-scoped
+updates:
 
 ```json
 {
+	"schemaVersion": 1,
+	"command": "check",
+	"status": "updates-available",
+	"exitCode": 3,
 	"projectPath": "/path/to/project",
-	"discoveredManifests": 4,
-	"manifests": [
-		{
-			"path": "apps/mobile/package.json",
-			"ecosystem": "npm",
-			"minor": [
-				{
-					"packageName": "react",
-					"currentVersion": "18.3.1",
-					"latestVersion": "18.4.0"
-				}
-			],
-			"major": [],
-			"pinned": []
-		}
-	],
-	"changes": [],
-	"warnings": [],
-	"logPath": ".depagent/logs/2026-12-05T21-15-30Z-check.log"
+	"summary": {
+		"manifests": 4,
+		"dependencies": 12,
+		"updates": 3,
+		"majorUpdates": 1,
+		"warnings": 0,
+		"errors": 0
+	},
+	"updates": [],
+	"diagnostics": [],
+	"compatibility": [],
+	"cooldownExclusions": []
 }
 ```
 
@@ -193,6 +227,8 @@ depagent update [packages...]
 Useful options:
 
 ```text
+--format <text|json>        Select human-readable or machine-readable output
+--json                      Compatibility alias for --format json
 --major                       Allow major updates
 --major-strategy <next|latest> Choose a strategy for multi-major updates
 --path <dir>                  Limit discovery to a directory
@@ -230,6 +266,9 @@ running `depagent init`:
 
 # Additional paths to ignore during discovery
 # ignore_patterns = ["examples/**", "vendor/**"]
+
+# Directories to skip entirely during discovery and indexing
+# excluded_directories = ["examples", "generated/**"]
 
 # Restrict discovery to selected manifests
 # manifests = ["apps/web/package.json", "services/api/pyproject.toml"]
@@ -297,6 +336,9 @@ Cooldown applies to major, minor, and patch releases. Versions published
 within the configured number of days are excluded from selection and reported
 in the operation result.
 Manifest paths must be relative to the project and remain inside it.
+`excluded_directories` contains relative directory paths or glob patterns.
+Excluded directories are pruned from both filesystem discovery and Git-backed
+indexing.
 
 The configuration file contains only persistent project settings. One-off or
 safety-sensitive options such as `--major`, `--dry-run`, `--test-cmd`,
