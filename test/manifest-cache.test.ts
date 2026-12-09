@@ -62,6 +62,34 @@ describe("manifest discovery cache", () => {
 		expect(result.warnings[0]).toContain("CONFIG_MANIFEST_NOT_FOUND");
 	});
 
+	it("loads excluded directories from project configuration", async () => {
+		const root = await project("dependagent-excluded-config-");
+		await fs.mkdir(path.join(root, ".depagent"), { recursive: true });
+		await fs.mkdir(path.join(root, "src"), { recursive: true });
+		await fs.mkdir(path.join(root, "generated", "nested"), {
+			recursive: true,
+		});
+		await fs.writeFile(
+			path.join(root, ".depagent", "config.toml"),
+			'excluded_directories = ["generated/**"]\n',
+		);
+		await fs.writeFile(path.join(root, "src", "package.json"), "{}");
+		await fs.writeFile(
+			path.join(root, "generated", "nested", "package.json"),
+			"{}",
+		);
+
+		const result = await discoverCachedManifests({
+			projectPath: root,
+			ignorePatterns: [],
+			noCache: true,
+		});
+
+		expect(result.manifests).toEqual([
+			{ relativePath: "src/package.json", ecosystem: "npm" },
+		]);
+	});
+
 	it("rejects invalid configuration and path traversal", async () => {
 		const invalidRoot = await project("dependagent-invalid-config-");
 		await fs.mkdir(path.join(invalidRoot, ".depagent"), { recursive: true });
