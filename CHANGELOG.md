@@ -206,3 +206,11 @@ All notable changes to DepAgent are documented in this file.
   results.
 - Added tests for deterministic output, diagnostics, verification results, and
   exit code reporting.
+
+## v0.2.10 Discovery exclusions and cached update plans
+
+- Added `excluded_directories` configuration for discovery and indexing.
+- Added commented `excluded_directories` examples to generated configuration.
+- Saved check plans locally and reused fresh plans during `update` after
+  validating operation options and manifest contents.
+- Automatically refreshed missing or expired check plans before updates.
