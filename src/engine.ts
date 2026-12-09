@@ -2,6 +2,12 @@ import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { adapters } from "./adapters.js";
+import {
+	checkCacheInputs,
+	checkCacheRelativePath,
+	readFreshCheckCache,
+	writeCheckCache,
+} from "./check-cache.js";
 import { matchesIgnorePattern } from "./discovery.js";
 import {
 	type LockfileScope,
@@ -20,6 +26,7 @@ import {
 	classifyUpdate,
 	extractVersion,
 	majorVersionGap,
+	preservePrefix,
 	selectVersionForStrategy,
 	semverSatisfies,
 } from "./semver.js";
@@ -42,6 +49,24 @@ import type {
 	UpdateStrategy,
 	VerificationResult,
 } from "./types.js";
+
+function checkOptionsForCache(
+	options: OperationOptions,
+): Record<string, unknown> {
+	return {
+		maxDepth: options.maxDepth,
+		ignorePatterns: options.ignorePatterns ?? [],
+		manifestPaths: options.manifestPaths,
+		packages: options.packages,
+		majorStrategy: options.majorStrategy,
+		strategy: options.strategy,
+		targetMajor: options.targetMajor,
+		rules: options.rules,
+		compatibilityPolicy: options.compatibilityPolicy,
+		migrationInfo: options.migrationInfo,
+		cooldownDays: options.cooldownDays,
+	};
+}
 
 export interface OperationOptions {
 	projectPath?: string;
@@ -167,10 +192,17 @@ export class DepAgent {
 
 	async check(options: OperationOptions = {}): Promise<OperationResult> {
 		try {
-			return await this.run(
+			const result = await this.run(
 				{ ...options, allowMajor: true, syncLockfile: false },
 				false,
 			);
+			const projectPath = path.resolve(options.projectPath ?? process.cwd());
+			await writeCheckCache(
+				projectPath,
+				await checkCacheInputs(projectPath, checkOptionsForCache(options)),
+				result,
+			);
+			return result;
 		} catch (error) {
 			if (options.writeLog !== false) {
 				const logPath = await writeThrownLog(
@@ -189,10 +221,55 @@ export class DepAgent {
 		try {
 			if (options.testCommand && options.allowMajor && !options.dryRun)
 				return await this.updateWithVerification(options);
-			return await this.run(
-				{ ...options, syncLockfile: options.syncLockfile ?? true },
-				true,
-			);
+			const projectPath = path.resolve(options.projectPath ?? process.cwd());
+			const cacheOptions = checkOptionsForCache(options);
+			const cache = options.noCache
+				? { result: null, status: "missing" as const }
+				: await readFreshCheckCache(
+						projectPath,
+						await checkCacheInputs(projectPath, cacheOptions),
+					);
+			if (cache.result) {
+				const repositoryConfig = await readRepositoryConfig(projectPath);
+				const discovery = await discoverCachedManifests({
+					projectPath,
+					maxDepth: options.maxDepth,
+					ignorePatterns: options.ignorePatterns ?? [],
+					excludedDirectories: repositoryConfig.excludedDirectories,
+					manifestPaths: options.manifestPaths,
+				});
+				const cachedPaths = cache.result.manifests
+					.map((manifest) => manifest.path)
+					.sort();
+				const currentPaths = discovery.manifests
+					.map((manifest) => manifest.relativePath)
+					.sort();
+				if (
+					cachedPaths.length !== currentPaths.length ||
+					cachedPaths.some((item, index) => item !== currentPaths[index])
+				) {
+					cache.result = null;
+					cache.status = "files-changed";
+				}
+			}
+			let checked = cache.result;
+			let cacheMessage: string;
+			if (checked) {
+				cacheMessage = "";
+			} else {
+				checked = await this.check({
+					...options,
+					writeLog: false,
+				});
+				cacheMessage =
+					cache.status === "expired"
+						? `Cached dependency check expired; ran a fresh check and saved ${checkCacheRelativePath()}.`
+						: cache.status === "files-changed" ||
+								cache.status === "options-changed"
+							? `Cached dependency check was no longer applicable; ran a fresh check and saved ${checkCacheRelativePath()}.`
+							: "";
+			}
+			return await this.applyCheckedResult(checked, options, cacheMessage);
 		} catch (error) {
 			if (options.writeLog !== false) {
 				const logPath = await writeThrownLog(
@@ -205,6 +282,82 @@ export class DepAgent {
 			}
 			throw error;
 		}
+	}
+
+	private async applyCheckedResult(
+		checked: OperationResult,
+		options: OperationOptions,
+		cacheMessage: string,
+	): Promise<OperationResult> {
+		const projectPath = path.resolve(options.projectPath ?? process.cwd());
+		if (
+			options.allowMajor &&
+			checked.manifests.some((manifest) =>
+				manifest.major.some(
+					(update) =>
+						(update.majorGap ?? 0) > 1 && !update.majorPath && !update.strategy,
+				),
+			)
+		)
+			throw new MajorStrategyRequiredError();
+		const repositoryConfig = await readRepositoryConfig(projectPath);
+		const compatibilityPolicy =
+			options.compatibilityPolicy ??
+			repositoryConfig.compatibilityPolicy ??
+			"warn";
+		const blockedPackages = new Set<string>();
+		if (compatibilityPolicy === "reject") {
+			for (const issue of checked.compatibility ?? []) {
+				blockedPackages.add(issue.packageName);
+				blockedPackages.add(issue.peerPackageName);
+			}
+		}
+		const changes: string[] = [];
+		const warnings = cacheMessage
+			? [...checked.warnings, cacheMessage]
+			: [...checked.warnings];
+		const syncedScopes = new Set<string>();
+		for (const report of checked.manifests) {
+			const filePath = path.join(projectPath, report.path);
+			const adapter = adapters.find(
+				(item) => item.ecosystem === report.ecosystem,
+			);
+			if (!adapter) continue;
+			const source = await fs.readFile(filePath, "utf8");
+			let updatedSource = source;
+			const updates = [
+				...report.minor,
+				...(options.allowMajor ? report.major : []),
+			];
+			for (const update of updates) {
+				if (blockedPackages.has(update.packageName)) continue;
+				const nextRange = preservePrefix(
+					update.currentRange,
+					update.latestVersion,
+				);
+				updatedSource = adapter.replace(updatedSource, update, nextRange);
+				if (updatedSource !== source) {
+					changes.push(
+						`${report.path}: ${update.packageName} ${update.currentRange} -> ${nextRange}`,
+					);
+				}
+			}
+			if (!options.dryRun && updatedSource !== source) {
+				await fs.writeFile(filePath, updatedSource);
+				if (options.syncLockfile !== false) {
+					const scope = await this.resolveSyncScope(filePath);
+					if (!syncedScopes.has(scope.key)) {
+						syncedScopes.add(scope.key);
+						await this.syncLockfile(scope, projectPath, warnings);
+					}
+				}
+			}
+		}
+		return {
+			...checked,
+			changes,
+			warnings,
+		};
 	}
 
 	private async updateWithVerification(
