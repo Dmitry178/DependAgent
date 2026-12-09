@@ -213,10 +213,12 @@ export class DepAgent {
 		const projectPath = path.resolve(options.projectPath ?? process.cwd());
 		const testCommand = options.testCommand;
 		if (!testCommand) throw new Error("Verification command is required.");
+		const repositoryConfig = await readRepositoryConfig(projectPath);
 		const discovery = await discoverCachedManifests({
 			projectPath,
 			maxDepth: options.maxDepth,
 			ignorePatterns: options.ignorePatterns ?? [],
+			excludedDirectories: repositoryConfig.excludedDirectories,
 			manifestPaths: options.manifestPaths,
 			noCache: options.noCache,
 		});
@@ -319,6 +321,7 @@ export class DepAgent {
 			projectPath,
 			maxDepth: options.maxDepth,
 			ignorePatterns: options.ignorePatterns ?? [],
+			excludedDirectories: repositoryConfig.excludedDirectories,
 			manifestPaths: options.manifestPaths,
 			noCache: options.noCache,
 		};
