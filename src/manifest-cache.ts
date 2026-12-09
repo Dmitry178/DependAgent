@@ -43,6 +43,7 @@ export class ManifestConfigurationError extends Error {
 interface RepositoryConfig {
 	manifests?: string[];
 	ignore?: string[];
+	excludedDirectories?: string[];
 	maxDepth?: number;
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
@@ -54,6 +55,7 @@ export interface ManifestDiscoveryOptions {
 	projectPath: string;
 	maxDepth?: number;
 	ignorePatterns: string[];
+	excludedDirectories?: string[];
 	manifestPaths?: string[];
 	noCache?: boolean;
 }
@@ -182,6 +184,8 @@ async function readConfig(
 	const allowed = new Set([
 		"manifests",
 		"ignore",
+		"excluded_directories",
+		"excludedDirectories",
 		"maxDepth",
 		"manifest_paths",
 		"ignore_patterns",
@@ -241,6 +245,21 @@ async function readConfig(
 				"ignore must be an array of non-empty strings",
 			);
 		config.ignore = ignore;
+	}
+	const excludedDirectories =
+		record.excludedDirectories ?? record.excluded_directories;
+	if (excludedDirectories !== undefined) {
+		if (
+			!Array.isArray(excludedDirectories) ||
+			excludedDirectories.some(
+				(item) => typeof item !== "string" || item.trim().length === 0,
+			)
+		)
+			throw new ManifestConfigurationError(
+				"CONFIG_INVALID",
+				"excluded_directories must be an array of non-empty strings",
+			);
+		config.excludedDirectories = excludedDirectories;
 	}
 	const maxDepth = record.maxDepth ?? record.max_depth;
 	if (maxDepth !== undefined) {
@@ -368,6 +387,7 @@ async function readConfig(
 }
 
 export async function readRepositoryConfig(projectRoot: string): Promise<{
+	excludedDirectories?: string[];
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
 	migrationInfo?: MigrationInfoMode;
@@ -460,6 +480,7 @@ async function gitState(root: string): Promise<GitState> {
 async function gitManifestFiles(
 	root: string,
 	maxDepth: number,
+	excludedDirectories: string[],
 ): Promise<string[] | null> {
 	const output = await runGit(
 		root,
@@ -474,8 +495,34 @@ async function gitManifestFiles(
 		.filter((file) => {
 			const name = path.basename(file);
 			const depth = file.split("/").length - 1;
-			return MANIFEST_NAMES.has(name) && depth <= maxDepth;
+			return (
+				MANIFEST_NAMES.has(name) &&
+				depth <= maxDepth &&
+				!isExcludedDirectory(file, excludedDirectories)
+			);
 		});
+}
+
+function matchesExcludedDirectory(
+	relativePath: string,
+	pattern: string,
+): boolean {
+	return (
+		matchesIgnorePattern(relativePath, pattern) ||
+		matchesIgnorePattern(relativePath, pattern.replace(/\/\*\*$/, ""))
+	);
+}
+
+function isExcludedDirectory(
+	relativePath: string,
+	excludedDirectories: string[],
+): boolean {
+	const segments = relativePath.split("/");
+	return segments.some((_, index) =>
+		excludedDirectories.some((pattern) =>
+			matchesExcludedDirectory(segments.slice(0, index + 1).join("/"), pattern),
+		),
+	);
 }
 
 function effectiveIgnorePatterns(
@@ -694,11 +741,18 @@ export async function discoverCachedManifests(
 	const loaded = await readConfig(projectRoot, options);
 	const maxDepth = options.maxDepth ?? loaded.config.maxDepth ?? 5;
 	const ignorePatterns = effectiveIgnorePatterns(loaded.config, options);
+	const excludedDirectories = [
+		...new Set([
+			...(loaded.config.excludedDirectories ?? []),
+			...(options.excludedDirectories ?? []),
+		]),
+	].sort();
 	const explicitPaths = options.manifestPaths ?? loaded.config.manifests;
 	const scanOptionsHash = hash(
 		stableJson({
 			maxDepth,
 			ignorePatterns,
+			excludedDirectories,
 			configPath: loaded.configPath ? path.basename(loaded.configPath) : null,
 			configContent: loaded.configContent,
 			gitignore: await (async () => {
@@ -772,15 +826,18 @@ export async function discoverCachedManifests(
 				path.relative(projectRoot, path.resolve(projectRoot, item)),
 			);
 			if (await exists(path.join(projectRoot, relative)))
-				relativePaths.push(relative);
+				if (!isExcludedDirectory(relative, excludedDirectories))
+					relativePaths.push(relative);
 		}
 	} else {
 		const gitFiles =
-			git.files ?? (await gitManifestFiles(projectRoot, maxDepth));
+			git.files ??
+			(await gitManifestFiles(projectRoot, maxDepth, excludedDirectories));
 		if (gitFiles) {
 			relativePaths = gitFiles.filter(
 				(file) =>
 					!file.split("/").some((segment) => ignoredDirectories.has(segment)) &&
+					!isExcludedDirectory(file, excludedDirectories) &&
 					!ignorePatterns.some((pattern) =>
 						matchesIgnorePattern(file, pattern),
 					),
@@ -789,6 +846,7 @@ export async function discoverCachedManifests(
 			const files = await discoverManifests(projectRoot, {
 				maxDepth,
 				ignorePatterns,
+				excludedDirectories,
 			});
 			relativePaths = files.map((file) =>
 				normalizeRelative(path.relative(projectRoot, file)),
