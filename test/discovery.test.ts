@@ -64,6 +64,27 @@ describe("manifest discovery", () => {
 		expect(files).toEqual([path.join(root, "apps", "web", "package.json")]);
 	});
 
+	it("prunes configured excluded directories", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-excluded-directories-"),
+		);
+		await fs.mkdir(path.join(root, "src"), { recursive: true });
+		await fs.mkdir(path.join(root, "generated", "nested"), { recursive: true });
+		await fs.writeFile(path.join(root, "src", "package.json"), "{}");
+		await fs.writeFile(
+			path.join(root, "generated", "nested", "package.json"),
+			"{}",
+		);
+
+		const files = await discoverManifests(root, {
+			maxDepth: 5,
+			ignorePatterns: [],
+			excludedDirectories: ["generated/**"],
+		});
+
+		expect(files).toEqual([path.join(root, "src", "package.json")]);
+	});
+
 	it("does not descend beyond the configured depth", async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), "dependagent-depth-"));
 		await fs.mkdir(path.join(root, "one", "two"), { recursive: true });
