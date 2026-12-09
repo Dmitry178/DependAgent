@@ -133,6 +133,9 @@ Useful options:
 include indexed manifests without available updates.
 The exit code is `3` when updates are available, `2` when no supported
 manifests are found, and `0` when the check completes without updates.
+The check plan is also saved to `.depagent/check.json` for up to 10 minutes.
+`update` reuses it when the operation options and manifest contents still
+match; otherwise it runs a fresh check automatically.
 
 ### CI-friendly output
 
@@ -159,13 +162,13 @@ The `--json` option is retained as an alias. The JSON result has a stable
 Warnings use stable diagnostic codes and do not require parsing human-readable
 messages. The current exit codes are:
 
-| Code | Meaning |
-| ---: | --- |
-| `0` | Operation completed successfully; update warnings do not change this code |
-| `2` | No supported manifests were found |
-| `3` | `check` found available updates |
-| `4` | Update verification failed |
-| `1` | Invalid arguments, configuration failure, or an uncaught operation error |
+| Code | Meaning                                                                   |
+| ---: | ------------------------------------------------------------------------- |
+|  `0` | Operation completed successfully; update warnings do not change this code |
+|  `1` | Invalid arguments, configuration failure, or an uncaught operation error  |
+|  `2` | No supported manifests were found                                         |
+|  `3` | `check` found available updates                                           |
+|  `4` | Update verification failed                                                |
 
 MCP check and update tools return the same versioned structured result model.
 
@@ -348,6 +351,9 @@ parameters.
 The project manifest index is stored in `.depagent/index.json`. Run
 `depagent index` or use MCP's `index_dependencies` tool after adding or
 removing dependency files. MCP also supports `refreshIndex: true`.
+Dependency check plans are stored locally in `.depagent/check.json` and are
+never committed because the generated `.depagent/.gitignore` ignores the
+directory. `--no-cache` forces `update` to run a fresh check.
 
 ## Safety model
 
