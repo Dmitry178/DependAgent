@@ -183,10 +183,12 @@ Status: Completed
 
 ## v0.2.9: CI-friendly output
 
-- [ ] Provide stable machine-readable output for check and update operations
-- [ ] Document CI exit codes and warning handling
-- [ ] Include diagnostics, verification, compatibility, and rollback results
-- [ ] Add CI integration tests
+- [x] Provide stable machine-readable JSON output for check and update operations
+- [x] Document and preserve CI exit codes and warning handling
+- [x] Include diagnostics, verification, compatibility, and rollback results
+- [x] Add deterministic output tests for CI result structures
+- [x] Support `excluded_directories` for pruning directories during discovery
+  and indexing
 
 ## v0.2.10: Docker manifests
 
