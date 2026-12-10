@@ -61,6 +61,12 @@ const input = {
 		.describe(
 			"Explicitly opt in to restoring the snapshot after verification failure.",
 		),
+	includeDocker: z
+		.boolean()
+		.optional()
+		.describe(
+			"Apply Docker image tag updates. Docker updates are reported but skipped by default.",
+		),
 };
 
 const majorInput = {
@@ -73,6 +79,7 @@ function majorPreview(result: OperationResult) {
 	return result.manifests.flatMap((manifest) =>
 		manifest.major.map((update) => ({
 			manifestPath: manifest.path,
+			ecosystem: manifest.ecosystem,
 			packageName: update.packageName,
 			currentVersion: update.currentVersion,
 			latestVersion: update.latestVersion,
@@ -190,7 +197,7 @@ export function createMcpServer(): McpServer {
 		"check_dependencies",
 		{
 			description:
-				"Recursively scan a project for outdated JavaScript, Python, Go, and Rust dependencies. Use this tool whenever the user asks to check package or dependency versions, or to find outdated dependencies, instead of running package-manager-specific commands directly. Results are grouped by manifest path and divided into minor, major, and pinned updates. This tool never changes files. Migration sources are not fetched unless migrationInfo is explicitly set to links or content.",
+				"Recursively scan a project for outdated JavaScript, Python, Go, Rust, and Docker dependencies. Use this tool whenever the user asks to check package or dependency versions, or to find outdated dependencies, instead of running package-manager-specific commands directly. Results are grouped by manifest path and divided into minor, major, and pinned updates. This tool never changes files. Migration sources are not fetched unless migrationInfo is explicitly set to links or content.",
 			inputSchema: {
 				projectPath: z.string().optional(),
 				maxDepth: z.number().int().nonnegative().optional(),
@@ -223,7 +230,7 @@ export function createMcpServer(): McpServer {
 		"update_minor_dependencies",
 		{
 			description:
-				"Update non-pinned dependencies within their current major version. Use this tool when the user asks to update dependencies without crossing major versions, instead of running package-manager-specific commands directly. Manifest formatting is preserved. Optionally synchronize lockfiles; failures are returned as warnings. Do not fetch migration sources unless the user explicitly asks for them.",
+				"Update non-pinned dependencies within their current major version. Docker updates are checked and reported but skipped by default; if skippedDockerUpdates is non-empty, ask the user whether Docker image changes should be applied, then call this tool again with includeDocker: true only after explicit confirmation. Use this tool when the user asks to update dependencies without crossing major versions, instead of running package-manager-specific commands directly. Manifest formatting is preserved. Optionally synchronize lockfiles; failures are returned as warnings. Do not fetch migration sources unless the user explicitly asks for them.",
 			inputSchema: input,
 		},
 		async (args) =>
@@ -245,7 +252,7 @@ export function createMcpServer(): McpServer {
 		"update_major_dependencies",
 		{
 			description:
-				"Update non-pinned dependencies across major versions. Use this tool for major dependency updates instead of running package-manager-specific commands directly, but first ask the user for explicit confirmation. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files. testCommand explicitly opts in to running a verification command after each major update; rollback explicitly opts in to restoring the snapshot after a failure.",
+				"Update non-pinned dependencies across major versions. Docker updates are checked and reported but skipped by default; if skippedDockerUpdates is non-empty, ask the user whether Docker image changes should be applied, then call this tool again with includeDocker: true only after explicit confirmation. Use this tool for major dependency updates instead of running package-manager-specific commands directly, but first ask the user for explicit confirmation. Major updates may introduce breaking changes. Before calling this tool, ask the user for explicit confirmation. Then call it again with confirmMajor=true. Without confirmMajor=true, this tool only returns a warning and never changes files. testCommand explicitly opts in to running a verification command after each major update; rollback explicitly opts in to restoring the snapshot after a failure.",
 			inputSchema: majorInput,
 		},
 		async (args) => {
@@ -294,7 +301,13 @@ export function createMcpServer(): McpServer {
 						includeAll: args.includeAll,
 					});
 					const preview = majorPreview(checked);
-					if (preview.some((item) => item.majorGap > 1))
+					if (
+						preview.some(
+							(item) =>
+								item.majorGap > 1 &&
+								(item.ecosystem !== "docker" || args.includeDocker),
+						)
+					)
 						return {
 							content: [
 								{
