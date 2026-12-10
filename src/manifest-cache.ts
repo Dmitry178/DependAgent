@@ -25,8 +25,21 @@ const MANIFEST_NAMES = new Set([
 	"pyproject.toml",
 	"go.mod",
 	"Cargo.toml",
+	"Dockerfile",
+	"docker-compose.yml",
+	"docker-compose.yaml",
+	"compose.yml",
+	"compose.yaml",
 ]);
 const CONFIG_PATH = [".depagent", "config.toml"] as const;
+
+function isSupportedManifestName(name: string): boolean {
+	return (
+		MANIFEST_NAMES.has(name) ||
+		name === "Dockerfile" ||
+		name.startsWith("Dockerfile.")
+	);
+}
 
 export type ManifestCacheErrorCode = "CONFIG_INVALID" | "CONFIG_PATH_TRAVERSAL";
 
@@ -44,6 +57,7 @@ interface RepositoryConfig {
 	manifests?: string[];
 	ignore?: string[];
 	excludedDirectories?: string[];
+	excludedEcosystems?: Ecosystem[];
 	maxDepth?: number;
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
@@ -186,6 +200,8 @@ async function readConfig(
 		"ignore",
 		"excluded_directories",
 		"excludedDirectories",
+		"excluded_ecosystems",
+		"excludedEcosystems",
 		"maxDepth",
 		"manifest_paths",
 		"ignore_patterns",
@@ -260,6 +276,23 @@ async function readConfig(
 				"excluded_directories must be an array of non-empty strings",
 			);
 		config.excludedDirectories = excludedDirectories;
+	}
+	const excludedEcosystems =
+		record.excludedEcosystems ?? record.excluded_ecosystems;
+	if (excludedEcosystems !== undefined) {
+		const supported: Ecosystem[] = ["npm", "pypi", "go", "crates", "docker"];
+		if (
+			!Array.isArray(excludedEcosystems) ||
+			excludedEcosystems.some(
+				(item) =>
+					typeof item !== "string" || !supported.includes(item as Ecosystem),
+			)
+		)
+			throw new ManifestConfigurationError(
+				"CONFIG_INVALID",
+				"excluded_ecosystems must be an array of supported ecosystem names",
+			);
+		config.excludedEcosystems = excludedEcosystems as Ecosystem[];
 	}
 	const maxDepth = record.maxDepth ?? record.max_depth;
 	if (maxDepth !== undefined) {
@@ -347,7 +380,7 @@ async function readConfig(
 					`manifest path is outside the project root: ${relativePath}`,
 				);
 			}
-			if (!MANIFEST_NAMES.has(path.basename(resolved))) {
+			if (!isSupportedManifestName(path.basename(resolved))) {
 				throw new ManifestConfigurationError(
 					"CONFIG_INVALID",
 					`unsupported manifest name: ${relativePath}`,
@@ -388,6 +421,7 @@ async function readConfig(
 
 export async function readRepositoryConfig(projectRoot: string): Promise<{
 	excludedDirectories?: string[];
+	excludedEcosystems?: Ecosystem[];
 	rules?: UpdateRule[];
 	compatibilityPolicy?: CompatibilityPolicy;
 	migrationInfo?: MigrationInfoMode;
@@ -457,7 +491,7 @@ async function gitState(root: string): Promise<GitState> {
 	const relevant = records.filter(({ status, file }) => {
 		const name = path.basename(file);
 		if (name === ".gitignore" || name === "config.toml") return true;
-		if (!MANIFEST_NAMES.has(name)) return false;
+		if (!isSupportedManifestName(name)) return false;
 		return /[?DAR!]/.test(status);
 	});
 	const dirtyHash = hash(
@@ -496,7 +530,7 @@ async function gitManifestFiles(
 			const name = path.basename(file);
 			const depth = file.split("/").length - 1;
 			return (
-				MANIFEST_NAMES.has(name) &&
+				isSupportedManifestName(name) &&
 				depth <= maxDepth &&
 				!isExcludedDirectory(file, excludedDirectories)
 			);
@@ -747,12 +781,16 @@ export async function discoverCachedManifests(
 			...(options.excludedDirectories ?? []),
 		]),
 	].sort();
+	const excludedEcosystems = [
+		...new Set(loaded.config.excludedEcosystems ?? []),
+	].sort();
 	const explicitPaths = options.manifestPaths ?? loaded.config.manifests;
 	const scanOptionsHash = hash(
 		stableJson({
 			maxDepth,
 			ignorePatterns,
 			excludedDirectories,
+			excludedEcosystems,
 			configPath: loaded.configPath ? path.basename(loaded.configPath) : null,
 			configContent: loaded.configContent,
 			gitignore: await (async () => {
@@ -858,7 +896,9 @@ export async function discoverCachedManifests(
 		const ecosystem = ecosystemForManifest(
 			path.join(projectRoot, relativePath),
 		);
-		return ecosystem ? [{ relativePath, ecosystem }] : [];
+		return ecosystem && !excludedEcosystems.includes(ecosystem)
+			? [{ relativePath, ecosystem }]
+			: [];
 	});
 	const workspaces = await resolveWorkspaces(projectRoot, manifests);
 	const entry: ManifestCacheEntry = {
