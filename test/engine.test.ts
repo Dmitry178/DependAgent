@@ -46,6 +46,34 @@ describe("dependagent engine", () => {
 		expect(result.changes).toHaveLength(1);
 	});
 
+	it("checks Docker updates but skips mutation unless explicitly enabled", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-docker-update-"),
+		);
+		const manifest = path.join(root, "Dockerfile");
+		await fs.writeFile(manifest, "FROM node:20.0.0\n");
+		const registry = {
+			getLatest: async () => "20.1.0",
+		};
+		const agent = new DepAgent(registry);
+		const skipped = await agent.update({
+			projectPath: root,
+			syncLockfile: false,
+		});
+		expect(await fs.readFile(manifest, "utf8")).toBe("FROM node:20.0.0\n");
+		expect(skipped.manifests[0]?.minor[0]?.packageName).toBe("node");
+		expect(skipped.warnings[0]).toContain(
+			"Docker updates were found but skipped",
+		);
+
+		await agent.update({
+			projectPath: root,
+			syncLockfile: false,
+			includeDocker: true,
+		});
+		expect(await fs.readFile(manifest, "utf8")).toBe("FROM node:20.1.0\n");
+	});
+
 	it("reuses a fresh check plan during update", async () => {
 		const root = await fs.mkdtemp(
 			path.join(os.tmpdir(), "dependagent-check-cache-"),
