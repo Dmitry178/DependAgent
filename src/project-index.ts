@@ -14,6 +14,11 @@ const EXCLUDED_DIRECTORIES_EXAMPLE = [
 	'# excluded_directories = ["examples", "generated/**"]',
 	"",
 ].join("\n");
+const EXCLUDED_ECOSYSTEMS_EXAMPLE = [
+	"# Ecosystems to skip entirely during discovery and indexing",
+	'# excluded_ecosystems = ["docker"]',
+	"",
+].join("\n");
 
 const CONFIG_TEMPLATE = [
 	"# DepAgent project settings",
@@ -25,6 +30,8 @@ const CONFIG_TEMPLATE = [
 	'# ignore_patterns = ["examples/**", "vendor/**"]',
 	"",
 	EXCLUDED_DIRECTORIES_EXAMPLE.trimEnd(),
+	"",
+	EXCLUDED_ECOSYSTEMS_EXAMPLE.trimEnd(),
 	"",
 	"# Restrict discovery to selected manifests",
 	'# manifests = ["apps/web/package.json", "services/api/pyproject.toml"]',
@@ -199,13 +206,23 @@ export async function initializeProject(
 				"utf8",
 			);
 			repaired = true;
-		} else if (!content.includes("# excluded_directories =")) {
-			await fs.appendFile(
-				configPath,
-				`${content.endsWith("\n") ? "" : "\n"}\n${EXCLUDED_DIRECTORIES_EXAMPLE}`,
-				"utf8",
-			);
-			repaired = true;
+		} else {
+			const additions = [
+				!content.includes("# excluded_directories =")
+					? EXCLUDED_DIRECTORIES_EXAMPLE
+					: "",
+				!content.includes("# excluded_ecosystems =")
+					? EXCLUDED_ECOSYSTEMS_EXAMPLE
+					: "",
+			].filter(Boolean);
+			if (additions.length) {
+				await fs.appendFile(
+					configPath,
+					`${content.endsWith("\n") ? "" : "\n"}\n${additions.join("\n")}`,
+					"utf8",
+				);
+				repaired = true;
+			}
 		}
 	}
 	const index = await indexProject(root);
