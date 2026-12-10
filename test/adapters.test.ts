@@ -72,6 +72,16 @@ describe("ecosystem adapters", () => {
 		expect(dependencies[0]?.currentVersion).toBe("1.2.3");
 	});
 
+	it("ignores Go directives and locally replaced modules", () => {
+		const adapter = adapters.find((item) => item.ecosystem === "go");
+		const dependencies =
+			adapter?.parse(
+				"module example.com/app\n\ngo 1.23.0\nrequire example.com/local v1.2.3\nreplace example.com/local v1.2.3 => ./local\n",
+				"go.mod",
+			) ?? [];
+		expect(dependencies).toEqual([]);
+	});
+
 	it("parses Cargo dependency versions", () => {
 		const adapter = adapters.find((item) => item.ecosystem === "crates");
 		const dependencies =
@@ -94,5 +104,30 @@ describe("ecosystem adapters", () => {
 				'version = "1.1.0"',
 			);
 		}
+	});
+
+	it("parses Dockerfile image tags and preserves the image suffix", () => {
+		const adapter = adapters.find((item) => item.ecosystem === "docker");
+		const source = "FROM --platform=linux/amd64 node:20.11.1-alpine AS app\n";
+		const dependencies = adapter?.parse(source, "Dockerfile") ?? [];
+		expect(dependencies[0]).toMatchObject({
+			packageName: "node",
+			currentRange: "20.11.1-alpine",
+		});
+		const dependency = dependencies[0];
+		if (adapter && dependency)
+			expect(adapter.replace(source, dependency, "20.12.0")).toContain(
+				"node:20.12.0-alpine",
+			);
+	});
+
+	it("parses Compose image fields and recognizes digest pins", () => {
+		const adapter = adapters.find((item) => item.canHandle("compose.yaml"));
+		const source =
+			"services:\n  web:\n    image: &web ghcr.io/acme/web:1.2.3 # release\n  db:\n    image: postgres@sha256:abc\n";
+		const dependencies = adapter?.parse(source, "compose.yaml") ?? [];
+		expect(dependencies).toHaveLength(2);
+		expect(dependencies[0]?.packageName).toBe("ghcr.io/acme/web");
+		expect(dependencies[1]?.pinned).toBe(true);
 	});
 });
