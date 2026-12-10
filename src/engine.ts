@@ -21,7 +21,7 @@ import {
 	readRepositoryConfig,
 } from "./manifest-cache.js";
 import { planManifestUpdates } from "./planning.js";
-import { RegistryService } from "./registries.js";
+import { RegistryRequestError, RegistryService } from "./registries.js";
 import {
 	classifyUpdate,
 	extractVersion,
@@ -45,6 +45,7 @@ import type {
 	MigrationHints,
 	MigrationInfoMode,
 	OperationResult,
+	UpdateRecord,
 	UpdateRule,
 	UpdateStrategy,
 	VerificationResult,
@@ -89,6 +90,7 @@ export interface OperationOptions {
 	rollback?: boolean;
 	writeLog?: boolean;
 	cooldownDays?: number;
+	includeDocker?: boolean;
 }
 
 export interface RegistryLookup {
@@ -295,7 +297,10 @@ export class DepAgent {
 			checked.manifests.some((manifest) =>
 				manifest.major.some(
 					(update) =>
-						(update.majorGap ?? 0) > 1 && !update.majorPath && !update.strategy,
+						(manifest.ecosystem !== "docker" || options.includeDocker) &&
+						(update.majorGap ?? 0) > 1 &&
+						!update.majorPath &&
+						!update.strategy,
 				),
 			)
 		)
@@ -313,15 +318,26 @@ export class DepAgent {
 			}
 		}
 		const changes: string[] = [];
+		const skippedDockerUpdates: UpdateRecord[] = [
+			...(checked.skippedDockerUpdates ?? []),
+		];
 		const warnings = cacheMessage
 			? [...checked.warnings, cacheMessage]
 			: [...checked.warnings];
 		const syncedScopes = new Set<string>();
 		for (const report of checked.manifests) {
 			const filePath = path.join(projectPath, report.path);
-			const adapter = adapters.find(
-				(item) => item.ecosystem === report.ecosystem,
-			);
+			const hasDockerUpdates =
+				report.ecosystem === "docker" &&
+				(report.minor.length > 0 || report.major.length > 0);
+			if (hasDockerUpdates && !options.includeDocker) {
+				skippedDockerUpdates.push(...report.minor, ...report.major);
+				warnings.push(
+					`${report.path}: Docker updates were found but skipped; pass --include-docker or includeDocker: true to apply them.`,
+				);
+				continue;
+			}
+			const adapter = adapters.find((item) => item.canHandle(filePath));
 			if (!adapter) continue;
 			const source = await fs.readFile(filePath, "utf8");
 			let updatedSource = source;
@@ -345,10 +361,12 @@ export class DepAgent {
 			if (!options.dryRun && updatedSource !== source) {
 				await fs.writeFile(filePath, updatedSource);
 				if (options.syncLockfile !== false) {
-					const scope = await this.resolveSyncScope(filePath);
-					if (!syncedScopes.has(scope.key)) {
-						syncedScopes.add(scope.key);
-						await this.syncLockfile(scope, projectPath, warnings);
+					if (report.ecosystem !== "docker") {
+						const scope = await this.resolveSyncScope(filePath);
+						if (!syncedScopes.has(scope.key)) {
+							syncedScopes.add(scope.key);
+							await this.syncLockfile(scope, projectPath, warnings);
+						}
 					}
 				}
 			}
@@ -357,6 +375,7 @@ export class DepAgent {
 			...checked,
 			changes,
 			warnings,
+			skippedDockerUpdates,
 		};
 	}
 
@@ -395,10 +414,14 @@ export class DepAgent {
 				writeLog: false,
 			});
 			const majorUpdates = checked.manifests.flatMap((manifest) =>
-				manifest.major.map((update) => ({
-					manifestPath: manifest.path,
-					packageName: update.packageName,
-				})),
+				manifest.major
+					.filter(
+						() => manifest.ecosystem !== "docker" || options.includeDocker,
+					)
+					.map((update) => ({
+						manifestPath: manifest.path,
+						packageName: update.packageName,
+					})),
 			);
 			const minor = await this.run(
 				{
@@ -499,11 +522,12 @@ export class DepAgent {
 				);
 				continue;
 			}
+			const activeDependencies = dependencies.filter((item) => !item.pinned);
 			const filtered = options.packages?.length
-				? dependencies.filter((item) =>
+				? activeDependencies.filter((item) =>
 						options.packages?.includes(item.packageName),
 					)
-				: dependencies;
+				: activeDependencies;
 			const manifestRule = (dependency: DependencyRecord) =>
 				ruleFor(filePath, projectPath, dependency.packageName, rules);
 			const latest = await Promise.all(
@@ -640,6 +664,12 @@ export class DepAgent {
 						};
 					} catch (error) {
 						if (error instanceof MajorStrategyRequiredError) throw error;
+						if (
+							dependency.ecosystem === "go" &&
+							error instanceof RegistryRequestError &&
+							error.status === 404
+						)
+							return null;
 						warnings.push(
 							`Could not check ${dependency.ecosystem} package "${dependency.packageName}": ${String(error)}`,
 						);
@@ -855,6 +885,10 @@ function mergeResults(
 		manifests: [...left.manifests, ...right.manifests],
 		changes: [...left.changes, ...right.changes],
 		warnings: [...left.warnings, ...right.warnings],
+		skippedDockerUpdates: [
+			...(left.skippedDockerUpdates ?? []),
+			...(right.skippedDockerUpdates ?? []),
+		],
 		compatibility: [
 			...(left.compatibility ?? []),
 			...(right.compatibility ?? []),
