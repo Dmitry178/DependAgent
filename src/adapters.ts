@@ -181,15 +181,25 @@ class GoModAdapter implements Adapter {
 
 	parse(content: string, manifestPath: string): DependencyRecord[] {
 		const result: DependencyRecord[] = [];
+		const localReplacements = new Set<string>();
+		for (const line of content.split(/\r?\n/)) {
+			const replacement = line.match(
+				/^\s*(?:replace\s+)?([^\s]+)(?:\s+v[^\s]+)?\s*=>\s*(?:\.{1,2}\/|\/)/,
+			);
+			if (replacement?.[1]) localReplacements.add(replacement[1]);
+		}
 		for (const line of content.split(/\r?\n/)) {
 			const match = line.match(
 				/^\s*(?:require\s+)?([^\s]+)\s+v?(\d+\.\d+\.\d+(?:[-+][^\s]+)?)\s*(?:\/\/.*)?$/,
 			);
 			if (!match) continue;
+			const packageName = match[1] ?? "";
+			if (packageName === "go" || packageName === "toolchain") continue;
+			if (localReplacements.has(packageName)) continue;
 			const item = createRecord(
 				manifestPath,
 				"go",
-				match[1] ?? "",
+				packageName,
 				`v${match[2] ?? ""}`,
 			);
 			if (item) result.push(item);
@@ -209,9 +219,132 @@ class GoModAdapter implements Adapter {
 	}
 }
 
+interface DockerImageReference {
+	image: string;
+	tag: string;
+	pinned: boolean;
+}
+
+function parseDockerImage(value: string): DockerImageReference | null {
+	let normalized = value.trim().replace(/^["']|["']$/g, "");
+	normalized = normalized.replace(/^(?:docker\.io|index\.docker\.io)\//, "");
+	if (!normalized || normalized === "scratch" || normalized.includes("${"))
+		return null;
+	const digestIndex = normalized.indexOf("@");
+	if (digestIndex >= 0) {
+		const image = normalized.slice(0, digestIndex);
+		if (!image) return null;
+		return { image, tag: normalized.slice(digestIndex), pinned: true };
+	}
+	const lastSlash = normalized.lastIndexOf("/");
+	const lastColon = normalized.lastIndexOf(":");
+	if (lastColon <= lastSlash) return null;
+	const image = normalized.slice(0, lastColon);
+	const tag = normalized.slice(lastColon + 1);
+	return image && tag ? { image, tag, pinned: false } : null;
+}
+
+function dockerRecord(
+	manifestPath: string,
+	reference: DockerImageReference,
+): DependencyRecord | null {
+	if (reference.pinned)
+		return {
+			manifestPath,
+			ecosystem: "docker",
+			packageName: reference.image,
+			currentRange: reference.tag,
+			currentVersion: "0.0.0",
+			constraintKind: "pinned",
+			pinned: true,
+		};
+	const currentVersion = extractVersion(reference.tag)?.split(/[-+]/, 1)[0];
+	if (!currentVersion) return null;
+	return {
+		manifestPath,
+		ecosystem: "docker",
+		packageName: reference.image,
+		currentRange: reference.tag,
+		currentVersion,
+		constraintKind: "range",
+	};
+}
+
+function replaceDockerTag(
+	content: string,
+	dependency: DependencyRecord,
+	version: string,
+): string {
+	const current = escapeRegExp(dependency.currentVersion);
+	const image = escapeRegExp(dependency.packageName);
+	return content.replace(
+		new RegExp(`(${image}:)${current}`),
+		(_match, prefix: string) => `${prefix}${version}`,
+	);
+}
+
+class DockerfileAdapter implements Adapter {
+	ecosystem = "docker" as const;
+
+	canHandle(filePath: string): boolean {
+		const name = path.basename(filePath);
+		return name === "Dockerfile" || name.startsWith("Dockerfile.");
+	}
+
+	parse(content: string, manifestPath: string): DependencyRecord[] {
+		const result: DependencyRecord[] = [];
+		for (const line of content.split(/\r?\n/)) {
+			const match = line.match(
+				/^\s*FROM\s+(?:(?:--[^\s]+)\s+)*([^\s]+)(?:\s+AS\s+.+)?$/i,
+			);
+			const reference = match?.[1] ? parseDockerImage(match[1]) : null;
+			const item = reference ? dockerRecord(manifestPath, reference) : null;
+			if (item) result.push(item);
+		}
+		return result;
+	}
+
+	replace(
+		content: string,
+		dependency: DependencyRecord,
+		version: string,
+	): string {
+		return replaceDockerTag(content, dependency, version);
+	}
+}
+
+class DockerComposeAdapter implements Adapter {
+	ecosystem = "docker" as const;
+
+	canHandle(filePath: string): boolean {
+		return /^(?:docker-compose|compose)\.ya?ml$/i.test(path.basename(filePath));
+	}
+
+	parse(content: string, manifestPath: string): DependencyRecord[] {
+		const result: DependencyRecord[] = [];
+		for (const line of content.split(/\r?\n/)) {
+			const match = line.match(/^\s*image\s*:\s*(?:&[^\s]+\s+)?([^\s#]+)/i);
+			const reference = match?.[1] ? parseDockerImage(match[1]) : null;
+			const item = reference ? dockerRecord(manifestPath, reference) : null;
+			if (item) result.push(item);
+		}
+		return result;
+	}
+
+	replace(
+		content: string,
+		dependency: DependencyRecord,
+		version: string,
+	): string {
+		return replaceDockerTag(content, dependency, version);
+	}
+}
+
 export const adapters: Adapter[] = [
 	new PackageJsonAdapter(),
 	new TomlAdapter("pypi", "pyproject.toml"),
 	new GoModAdapter(),
 	new TomlAdapter("crates", "Cargo.toml"),
+	new DockerfileAdapter(),
+	new DockerComposeAdapter(),
 ];
