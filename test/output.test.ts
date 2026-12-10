@@ -62,6 +62,7 @@ describe("machine-readable output", () => {
 				message: "registry unavailable",
 			},
 		]);
+		expect(output.skippedDockerUpdates).toEqual([]);
 	});
 
 	it("reports verification failures without losing rollback details", () => {
