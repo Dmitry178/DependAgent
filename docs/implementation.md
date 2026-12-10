@@ -1,8 +1,8 @@
 # Implementation Plan
 
-## Phase 1: v0.1.x Core dependency management
+## Phase 1: Core dependency management
 
-Status: In progress
+Status: Completed
 
 ### Phase 1.1: Foundation
 
@@ -101,7 +101,7 @@ Status: Completed
 - Automate npm package publication on version tags or GitHub releases so DepAgent can be consumed through `npx`.
 - Verify the built package with `npm pack --dry-run` before publication.
 
-## Phase 2: v0.2.x Smart upgrades and verification
+## Phase 2: Smart upgrades and verification
 
 Status: In progress
 
@@ -230,6 +230,8 @@ Status: Completed
 
 ### Phase 2.10: Discovery exclusions and cached update plans
 
+Status: Completed
+
 - Persist check plans in `.depagent/check.json` for ten minutes and reuse them
   for compatible updates after validating manifest contents.
 - Run a fresh check automatically for missing, expired, or invalid check plans
@@ -239,12 +241,36 @@ Status: Completed
 
 ### Phase 2.11: Docker manifests
 
+Status: Completed
+
 - Add a Dockerfile adapter for image references and tags.
 - Add a Docker Compose adapter for image references in services.
 - Preserve YAML formatting, comments, anchors, and unrelated service configuration.
 - Add Docker Hub and GHCR registry clients for image tag lookup.
 - Add pinned image digest handling and never replace pinned digests automatically.
 - Add tests for Dockerfile and Docker Compose parsing and source-preserving updates.
+- Add `excluded_ecosystems` project configuration for discovery and indexing.
+- Add a commented Docker exclusion example to `depagent init` and repair it with
+  `depagent init --force` when missing.
+- Include Docker in checks by default, but skip Docker mutations in `update`
+  unless the explicit `--include-docker` CLI or `includeDocker` MCP option is set.
+- Expose skipped Docker updates structurally so MCP agents can ask for explicit
+  user confirmation before retrying with `includeDocker: true`.
+
+### Phase 2.12: Compatibility recommendations and fixes
+
+Status: Planned
+
+- Add structured recommendations for compatibility conflicts, including the
+  reason, required range, proposed version, and possible action.
+- Generate package-manager commands for missing npm peers when the manager and
+  workspace scope can be determined safely; otherwise return `manual-review`.
+- Return recommendations in CLI output and structured MCP/CI results.
+- Add a preview workflow that does not run commands or modify manifests.
+- Add a separate, explicitly confirmed `depagent fix compatibility` workflow
+  with `--dry-run` and `--apply` modes.
+- Keep ordinary `check` and `update` non-mutating with respect to compatibility
+  fixes; use snapshots and rollback for applied fixes.
 
 ## Technical decisions
 
