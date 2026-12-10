@@ -67,6 +67,7 @@ export interface MachineReadableResult {
 	summary: MachineSummary;
 	updates: MachineUpdate[];
 	changes: string[];
+	skippedDockerUpdates: UpdateRecord[];
 	diagnostics: MachineDiagnostic[];
 	cooldownExclusions: NonNullable<OperationResult["cooldownExclusions"]>;
 	compatibility: CompatibilityIssue[];
@@ -162,6 +163,7 @@ export function machineReadableResult(
 		},
 		updates,
 		changes: [...result.changes],
+		skippedDockerUpdates: [...(result.skippedDockerUpdates ?? [])],
 		diagnostics,
 		cooldownExclusions: [...(result.cooldownExclusions ?? [])],
 		compatibility: [...(result.compatibility ?? [])],
