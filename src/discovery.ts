@@ -129,6 +129,11 @@ export async function discoverManifests(
 		"pyproject.toml",
 		"go.mod",
 		"Cargo.toml",
+		"Dockerfile",
+		"docker-compose.yml",
+		"docker-compose.yaml",
+		"compose.yml",
+		"compose.yaml",
 	]);
 
 	async function visit(directory: string, depth: number): Promise<void> {
@@ -163,7 +168,10 @@ export async function discoverManifests(
 					)
 				)
 					await visit(entryPath, depth + 1);
-			} else if (supported.has(entry.name)) {
+			} else if (
+				supported.has(entry.name) ||
+				entry.name.startsWith("Dockerfile.")
+			) {
 				result.push(entryPath);
 			}
 		}
