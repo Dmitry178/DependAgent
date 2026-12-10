@@ -1,3 +1,5 @@
+import semver from "semver";
+import { extractVersion } from "./semver.js";
 import type {
 	Ecosystem,
 	MigrationHints,
@@ -60,10 +62,30 @@ function normalizePackageName(
 }
 
 function encodePackageName(ecosystem: Ecosystem, packageName: string): string {
-	if (ecosystem === "npm" || ecosystem === "go") {
+	if (ecosystem === "docker")
+		return packageName.split("/").map(encodeURIComponent).join("/");
+	if (ecosystem === "npm") {
 		return packageName.split("/").map(encodeURIComponent).join("/");
 	}
+	if (ecosystem === "go") return escapeGoModulePath(packageName);
 	return encodeURIComponent(packageName);
+}
+
+function escapeGoModulePath(packageName: string): string {
+	return packageName
+		.split("/")
+		.map((segment) =>
+			[...segment]
+				.map((character) =>
+					character === "!"
+						? "!!"
+						: /[A-Z]/.test(character)
+							? `!${character.toLowerCase()}`
+							: character,
+				)
+				.join(""),
+		)
+		.join("/");
 }
 
 export class RegistryService {
@@ -184,6 +206,7 @@ export class RegistryService {
 				),
 			);
 		}
+		if (ecosystem === "docker") return {};
 		const versions = await this.fetchVersions(ecosystem, packageName);
 		const dates = await Promise.all(
 			versions.map(async (version) => {
@@ -361,11 +384,59 @@ export class RegistryService {
 				);
 			return data.crate.max_version;
 		}
+		if (ecosystem === "docker") {
+			const versions = await this.fetchVersions(ecosystem, packageName);
+			const selected = versions
+				.map((version) => ({
+					original: version,
+					parsed: extractVersion(version),
+				}))
+				.filter(
+					(item): item is { original: string; parsed: string } =>
+						item.parsed !== null && semver.valid(item.parsed) !== null,
+				)
+				.sort((left, right) => semver.rcompare(left.parsed, right.parsed))[0];
+			if (!selected)
+				throw new Error(`No versioned Docker tag found for ${packageName}`);
+			return selected.original;
+		}
 		const url = `https://proxy.golang.org/${encodePackageName("go", packageName)}/@latest`;
-		const data = (await this.requestJson(url)) as { Version?: string };
-		if (!data.Version)
-			throw new Error(`No Go version found for ${packageName} at ${url}`);
-		return data.Version;
+		try {
+			let data: { Version?: string };
+			try {
+				data = (await this.requestJson(url)) as { Version?: string };
+			} catch (error) {
+				if (
+					!(error instanceof RegistryRequestError) ||
+					error.status !== undefined
+				)
+					throw error;
+				data = (await this.requestJson(url)) as { Version?: string };
+			}
+			if (!data.Version)
+				throw new Error(`No Go version found for ${packageName} at ${url}`);
+			return data.Version;
+		} catch (error) {
+			if (!(error instanceof RegistryRequestError) || error.status !== 404)
+				throw error;
+			try {
+				const versions = await this.fetchVersions(ecosystem, packageName);
+				const selected = versions
+					.map((version) => ({
+						original: version,
+						parsed: semver.valid(version),
+					}))
+					.filter(
+						(item): item is { original: string; parsed: string } =>
+							item.parsed !== null,
+					)
+					.sort((left, right) => semver.rcompare(left.parsed, right.parsed))[0];
+				if (selected) return selected.original;
+			} catch {
+				// Preserve the original @latest diagnostic when version listing also fails.
+			}
+			throw error;
+		}
 	}
 
 	private async fetchVersions(
@@ -393,6 +464,26 @@ export class RegistryService {
 			return (data.versions ?? [])
 				.filter((version) => version.yanked !== true && version.num)
 				.map((version) => version.num as string);
+		}
+		if (ecosystem === "docker") {
+			if (packageName.startsWith("ghcr.io/")) {
+				const name = packageName.slice("ghcr.io/".length);
+				const data = (await this.requestJson(
+					`https://ghcr.io/v2/${encodePackageName("docker", name)}/tags/list`,
+				)) as { tags?: unknown };
+				return Array.isArray(data.tags)
+					? data.tags.filter((tag): tag is string => typeof tag === "string")
+					: [];
+			}
+			const repository = packageName.includes("/")
+				? packageName
+				: `library/${packageName}`;
+			const data = (await this.requestJson(
+				`https://hub.docker.com/v2/repositories/${encodePackageName("docker", repository)}/tags?page_size=100`,
+			)) as { results?: Array<{ name?: unknown }> };
+			return (data.results ?? []).flatMap((tag) =>
+				typeof tag.name === "string" ? [tag.name] : [],
+			);
 		}
 		const data = await this.requestText(
 			`https://proxy.golang.org/${encodePackageName("go", packageName)}/@v/list`,
@@ -652,5 +743,8 @@ export const registryClients: Record<
 	go: (service) => ({ getLatest: (name) => service.getLatest("go", name) }),
 	crates: (service) => ({
 		getLatest: (name) => service.getLatest("crates", name),
+	}),
+	docker: (service) => ({
+		getLatest: (name) => service.getLatest("docker", name),
 	}),
 };
