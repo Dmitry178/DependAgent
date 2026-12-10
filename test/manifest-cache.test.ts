@@ -90,6 +90,27 @@ describe("manifest discovery cache", () => {
 		]);
 	});
 
+	it("loads excluded ecosystems from project configuration", async () => {
+		const root = await project("dependagent-excluded-ecosystem-");
+		await fs.mkdir(path.join(root, ".depagent"), { recursive: true });
+		await fs.writeFile(
+			path.join(root, ".depagent", "config.toml"),
+			'excluded_ecosystems = ["docker"]\n',
+		);
+		await fs.writeFile(path.join(root, "Dockerfile"), "FROM node:20.0.0\n");
+		await fs.writeFile(path.join(root, "package.json"), "{}");
+
+		const result = await discoverCachedManifests({
+			projectPath: root,
+			ignorePatterns: [],
+			noCache: true,
+		});
+
+		expect(result.manifests).toEqual([
+			{ relativePath: "package.json", ecosystem: "npm" },
+		]);
+	});
+
 	it("rejects invalid configuration and path traversal", async () => {
 		const invalidRoot = await project("dependagent-invalid-config-");
 		await fs.mkdir(path.join(invalidRoot, ".depagent"), { recursive: true });
