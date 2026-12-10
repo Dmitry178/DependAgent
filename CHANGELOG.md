@@ -214,3 +214,20 @@ All notable changes to DepAgent are documented in this file.
 - Saved check plans locally and reused fresh plans during `update` after
   validating operation options and manifest contents.
 - Automatically refreshed missing or expired check plans before updates.
+
+## v0.2.11 Docker manifests
+
+- Added `excluded_ecosystems` project configuration for discovery and indexing.
+- Added a commented `excluded_ecosystems = ["docker"]` example to `depagent init`.
+- Added `depagent init --force` repair support for the ecosystem exclusion example.
+- Docker remains enabled by default; projects can opt out when image updates need
+  stricter review.
+- Docker manifests are included in `check`, while `update` reports but skips
+  Docker mutations unless `--include-docker` or MCP `includeDocker: true` is set.
+- Machine-readable results expose skipped Docker changes in
+  `skippedDockerUpdates` so agents can request explicit user confirmation.
+- Corrected Go proxy paths for modules with uppercase path segments and added a
+  version-list fallback when the `@latest` endpoint returns 404.
+- Ignored Go version/toolchain directives as dependencies, skipped locally
+  replaced modules, and treated unavailable private Go modules as non-fatal.
+- Retried transient Go proxy failures for public `@latest` lookups.
