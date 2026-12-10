@@ -1,4 +1,4 @@
-export type Ecosystem = "npm" | "pypi" | "go" | "crates";
+export type Ecosystem = "npm" | "pypi" | "go" | "crates" | "docker";
 export type ConstraintKind = "pinned" | "range";
 export type UpdateKind = "minor" | "major";
 export type MajorStrategy = "next" | "latest";
@@ -37,6 +37,7 @@ export interface DependencyRecord {
 	currentRange: string;
 	currentVersion: string;
 	constraintKind: ConstraintKind;
+	pinned?: boolean;
 }
 
 export interface UpdateRecord extends DependencyRecord {
@@ -69,6 +70,7 @@ export interface OperationResult {
 	manifests: ManifestReport[];
 	changes: string[];
 	warnings: string[];
+	skippedDockerUpdates?: UpdateRecord[];
 	cooldownExclusions?: CooldownExclusion[];
 	compatibility?: CompatibilityIssue[];
 	verification?: VerificationResult;
