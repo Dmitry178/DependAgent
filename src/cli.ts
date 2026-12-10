@@ -244,6 +244,7 @@ export async function runCli(argv: string[]): Promise<void> {
 	const program = new Command().name("depagent").version(PACKAGE_VERSION);
 	program
 		.command("init")
+		.description("initialize the project configuration and dependency index")
 		.option("--path <dir>", "project directory")
 		.option(
 			"--force",
@@ -266,6 +267,7 @@ export async function runCli(argv: string[]): Promise<void> {
 		});
 	program
 		.command("index")
+		.description("scan the project and update the dependency index")
 		.option("--path <dir>", "project directory")
 		.action(async (options: { path?: string }) => {
 			const result = await indexProject(options.path ?? process.cwd());
@@ -278,6 +280,7 @@ export async function runCli(argv: string[]): Promise<void> {
 		});
 	program
 		.command("check")
+		.description("check dependencies for available updates")
 		.argument("[path]")
 		.option("--json", "output stable machine-readable JSON")
 		.option("--format <format>", "output format: text or json", "text")
@@ -343,6 +346,7 @@ export async function runCli(argv: string[]): Promise<void> {
 		);
 	program
 		.command("update")
+		.description("update dependencies in the selected manifests")
 		.argument("[packages...]")
 		.option("--json", "output stable machine-readable JSON")
 		.option("--format <format>", "output format: text or json", "text")
@@ -380,6 +384,10 @@ export async function runCli(argv: string[]): Promise<void> {
 		.option("--rollback", "restore the snapshot when verification fails")
 		.option("--no-cache", "ignore and refresh the discovery cache")
 		.option(
+			"--include-docker",
+			"apply Docker image updates; otherwise report them without changing files",
+		)
+		.option(
 			"--cooldown <days>",
 			"exclude releases published within this many days",
 		)
@@ -414,6 +422,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					compatibilityPolicy?: string;
 					migrationInfo?: string;
 					cooldown?: string;
+					includeDocker?: boolean;
 				},
 			) => {
 				const manifestPaths = options.manifest ? [options.manifest] : undefined;
@@ -440,6 +449,7 @@ export async function runCli(argv: string[]): Promise<void> {
 					),
 					migrationInfo: parseMigrationInfo(options.migrationInfo),
 					cooldownDays: parseCooldown(options.cooldown),
+					includeDocker: Boolean(options.includeDocker),
 				});
 				const exitCode = exitCodeForResult("update", result);
 				print(
@@ -451,9 +461,12 @@ export async function runCli(argv: string[]): Promise<void> {
 				process.exitCode = exitCode;
 			},
 		);
-	program.command("mcp").action(async () => {
-		await startMcp();
-	});
+	program
+		.command("mcp")
+		.description("start the Model Context Protocol server")
+		.action(async () => {
+			await startMcp();
+		});
 	if (argv.length <= 2) {
 		console.log(`DepAgent ${PACKAGE_VERSION}`);
 		program.outputHelp();
