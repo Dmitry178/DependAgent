@@ -104,4 +104,18 @@ describe("manifest discovery", () => {
 			].sort(),
 		);
 	});
+
+	it("discovers Dockerfile and Compose manifests", async () => {
+		const root = await fs.mkdtemp(
+			path.join(os.tmpdir(), "dependagent-docker-"),
+		);
+		await fs.writeFile(path.join(root, "Dockerfile"), "FROM node:20.0.0\n");
+		await fs.writeFile(path.join(root, "compose.yaml"), "services: {}\n");
+		await expect(
+			discoverManifests(root, { maxDepth: 1, ignorePatterns: [] }),
+		).resolves.toEqual([
+			path.join(root, "Dockerfile"),
+			path.join(root, "compose.yaml"),
+		]);
+	});
 });
