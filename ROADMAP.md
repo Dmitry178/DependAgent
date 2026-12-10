@@ -2,8 +2,6 @@
 
 ## v0.1.0 Documentation and architecture
 
-Status: Completed
-
 - [x] Product requirements and technical specifications
 - [x] System architecture and data flow documentation
 - [x] Implementation plan
@@ -12,8 +10,6 @@ Status: Completed
 - [x] MIT license and project documentation
 
 ## v0.1.1 Foundation
-
-Status: Completed
 
 - [x] TypeScript and Node.js project foundation
 - [x] CLI and MCP stdio server
@@ -24,8 +20,6 @@ Status: Completed
 - [x] Initial unit and integration tests
 
 ## v0.1.2 Discovery
-
-Status: Completed
 
 - [x] Bounded recursive traversal
 - [x] Built in ignored directories
@@ -38,8 +32,6 @@ Status: Completed
 
 ## v0.1.3 Adapters and parsing
 
-Status: Completed
-
 - [x] Package json parsing
 - [x] PEP 621 and Poetry parsing
 - [x] Go module parsing
@@ -49,15 +41,11 @@ Status: Completed
 
 ## v0.1.4 Registries and caching
 
-Status: Completed
-
 - [x] Registry clients and per run caching
 - [x] Concurrent requests and timeout handling
 - [x] Rate limit and network error handling
 
 ## v0.1.5 Classification and planning
-
-Status: Completed
 
 - [x] Complete SemVer classification
 - [x] Complete pinned and range handling
@@ -65,15 +53,11 @@ Status: Completed
 
 ## v0.1.6 Mutation and lockfiles
 
-Status: Completed
-
 - [x] Format preserving mutation workflows
 - [x] Workspace aware lockfile synchronization
 - [x] Isolated project lockfile runners
 
 ## v0.1.7 Manifest discovery cache and fast scanner
-
-Status: Completed
 
 - [x] Store the manifest discovery cache in the operating system cache directory outside the target repository
 - [x] Add cache schema versioning, atomic writes, and silent storage failure fallback
@@ -90,8 +74,6 @@ Status: Completed
 - [x] Add manifest cache and configuration tests
 
 ## v0.1.8 Interfaces and tests
-
-Status: Completed
 
 - [x] Complete CLI rendering and exit codes
 - [x] Complete MCP integration
@@ -196,9 +178,11 @@ Status: Completed
 
 ## v0.2.11: Docker manifests
 
-- [ ] Add Dockerfile support for image references and tags
-- [ ] Add Docker Compose support for image references in services
-- [ ] Preserve YAML formatting, comments, anchors, and unrelated configuration
-- [ ] Add Docker Hub and GHCR registry clients for image tag lookup
-- [ ] Add pinned image digest handling
-- [ ] Add source-preserving Dockerfile and Compose update tests
+- [x] Add Dockerfile support for image references and tags
+- [x] Add Docker Compose support for image references in services
+- [x] Preserve YAML formatting, comments, anchors, and unrelated configuration
+- [x] Add Docker Hub and GHCR registry clients for image tag lookup
+- [x] Add pinned image digest handling
+- [x] Add source-preserving Dockerfile and Compose update tests
+- [x] Add configurable ecosystem exclusions for discovery and indexing
+- [x] Add commented Docker exclusion examples to `init` and `init --force`
