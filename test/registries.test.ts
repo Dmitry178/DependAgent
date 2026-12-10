@@ -47,6 +47,49 @@ describe("registry service", () => {
 		},
 	);
 
+	it("escapes uppercase Go module path segments for the proxy", async () => {
+		const service = new RegistryService(1000, async (input) => {
+			expect(input).toBe(
+				"https://proxy.golang.org/github.com/!click!house/!azure/@latest",
+			);
+			return new Response(JSON.stringify({ Version: "v1.2.3" }), {
+				status: 200,
+			});
+		});
+		await expect(
+			service.getLatest("go", "github.com/ClickHouse/Azure"),
+		).resolves.toBe("v1.2.3");
+	});
+
+	it("falls back to the Go version list when @latest is unavailable", async () => {
+		const calls: string[] = [];
+		const service = new RegistryService(1000, async (input) => {
+			calls.push(input);
+			if (input.endsWith("/@latest"))
+				return new Response("not found", { status: 404 });
+			return new Response("v1.0.0\nv1.4.0\n", { status: 200 });
+		});
+		await expect(service.getLatest("go", "example.com/module")).resolves.toBe(
+			"v1.4.0",
+		);
+		expect(calls).toHaveLength(2);
+	});
+
+	it("retries transient Go @latest request failures", async () => {
+		let calls = 0;
+		const service = new RegistryService(1000, async () => {
+			calls += 1;
+			if (calls === 1) throw new Error("This operation was aborted");
+			return new Response(JSON.stringify({ Version: "v1.2.3" }), {
+				status: 200,
+			});
+		});
+		await expect(service.getLatest("go", "example.com/module")).resolves.toBe(
+			"v1.2.3",
+		);
+		expect(calls).toBe(2);
+	});
+
 	it("deduplicates concurrent lookups using normalized cache keys", async () => {
 		let calls = 0;
 		const service = new RegistryService(1000, async () => {
@@ -111,6 +154,19 @@ describe("registry service", () => {
 		await expect(service.getLatest("pypi", "alpha")).rejects.toThrow(
 			"https://pypi.org/pypi/alpha/json",
 		);
+	});
+
+	it("reads Docker Hub tags and selects the highest semantic version", async () => {
+		const service = new RegistryService(1000, async (input) => {
+			expect(input).toContain(
+				"hub.docker.com/v2/repositories/library/node/tags",
+			);
+			return new Response(
+				JSON.stringify({ results: [{ name: "20.10.0" }, { name: "20.11.1" }] }),
+				{ status: 200 },
+			);
+		});
+		await expect(service.getLatest("docker", "node")).resolves.toBe("20.11.1");
 	});
 
 	it("reads and caches npm version history", async () => {
