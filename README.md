@@ -12,6 +12,8 @@ Supported manifests:
 | `pyproject.toml` | Python    | PyPI            |
 | `go.mod`         | Go        | Go module proxy |
 | `Cargo.toml`     | Rust      | crates.io       |
+| `Dockerfile`     | Docker    | Docker Hub/GHCR |
+| `compose.yaml`   | Docker    | Docker Hub/GHCR |
 
 ## Requirements
 
@@ -19,6 +21,10 @@ Supported manifests:
 - Network access to the relevant registry for checks and updates
 - The native package manager is optional for checks, but required when
   lockfile synchronization is enabled during an update
+
+For JavaScript projects, DepAgent supports npm, Yarn, and pnpm lockfiles.
+When `pnpm-lock.yaml` or `pnpm-workspace.yaml` is present, lockfile
+synchronization uses `pnpm install --lockfile-only`.
 
 ## Quick start
 
@@ -155,6 +161,8 @@ The `--json` option is retained as an alias. The JSON result has a stable
 - updates with their manifest, ecosystem, current and target versions,
   category, strategy, and migration hints;
 - diagnostics and compatibility issues;
+- `skippedDockerUpdates` when `update` found Docker changes but did not apply
+  them because `--include-docker`/`includeDocker` was not set;
 - cooldown exclusions;
 - verification and rollback details;
 - the diagnostics `logPath`, when one was written.
@@ -230,24 +238,25 @@ depagent update [packages...]
 Useful options:
 
 ```text
---format <text|json>        Select human-readable or machine-readable output
---json                      Compatibility alias for --format json
---major                       Allow major updates
+--format <text|json>           Select human-readable or machine-readable output
+--json                         Compatibility alias for --format json
+--major                        Allow major updates
 --major-strategy <next|latest> Choose a strategy for multi-major updates
---path <dir>                  Limit discovery to a directory
---manifest <file>             Limit the operation to one manifest
---dry-run                     Show changes without writing
---no-sync                     Skip lockfile synchronization
---depth <number>              Maximum discovery depth
---ignore <glob>               Ignore a path; can be repeated
---no-cache                    Refresh manifest discovery
---strategy <strategy>         current-major, next, latest, or target-major
---target-major <number>       Target major line
---compatibility-policy <mode> warn or reject peer conflicts
---migration-info <mode>       none, links, or content for major updates
---test-cmd <command>          Run a verification command after each major update
---rollback                    Restore the snapshot after failed verification
+--path <dir>                   Limit discovery to a directory
+--manifest <file>              Limit the operation to one manifest
+--dry-run                      Show changes without writing
+--no-sync                      Skip lockfile synchronization
+--depth <number>               Maximum discovery depth
+--ignore <glob>                Ignore a path; can be repeated
+--no-cache                     Refresh manifest discovery
+--strategy <strategy>          current-major, next, latest, or target-major
+--target-major <number>        Target major line
+--compatibility-policy <mode>  warn or reject peer conflicts
+--migration-info <mode>        none, links, or content for major updates
+--test-cmd <command>           Run a verification command after each major update
+--rollback                     Restore the snapshot after failed verification
 --cooldown <days>              Exclude versions published within this many days
+--include-docker               Apply Docker image updates; otherwise report them only
 ```
 
 Warnings and errors are written to
@@ -259,6 +268,9 @@ concise and prints the path to the detailed diagnostics.
 DepAgent recursively finds supported manifests, applies the root
 `.gitignore`, skips common generated/vendor directories, and groups results by
 relative manifest path. It also understands npm, pnpm, and Cargo workspaces.
+For JavaScript projects, `package.json` files are supported with npm, Yarn, and
+pnpm lockfiles; pnpm projects are detected through `pnpm-lock.yaml` or
+`pnpm-workspace.yaml`.
 
 Repository-specific settings are stored in `.depagent/config.toml` after
 running `depagent init`:
@@ -272,6 +284,10 @@ running `depagent init`:
 
 # Directories to skip entirely during discovery and indexing
 # excluded_directories = ["examples", "generated/**"]
+
+# Ecosystems to skip entirely during discovery and indexing
+# Docker image updates are enabled by default; opt out for stricter review.
+# excluded_ecosystems = ["docker"]
 
 # Restrict discovery to selected manifests
 # manifests = ["apps/web/package.json", "services/api/pyproject.toml"]
@@ -341,7 +357,8 @@ in the operation result.
 Manifest paths must be relative to the project and remain inside it.
 `excluded_directories` contains relative directory paths or glob patterns.
 Excluded directories are pruned from both filesystem discovery and Git-backed
-indexing.
+indexing. `excluded_ecosystems` contains supported ecosystem names, such as
+`"docker"`, and excludes their manifests from discovery and indexing.
 
 The configuration file contains only persistent project settings. One-off or
 safety-sensitive options such as `--major`, `--dry-run`, `--test-cmd`,
@@ -358,6 +375,11 @@ directory. `--no-cache` forces `update` to run a fresh check.
 ## Safety model
 
 - Pinned versions are reported but never changed automatically.
+- Docker manifests are included in `check`.
+- `update` reports Docker image updates but skips their mutation by default.
+  Use `--include-docker` (or MCP `includeDocker: true`) to apply them.
+  MCP agents should ask for confirmation when `skippedDockerUpdates` is non-empty
+  and retry only after the user agrees.
 - The default update mode never crosses a major version.
 - Major updates require `--major` in the CLI.
 - The MCP major-update tool requires explicit `confirmMajor: true`.
